@@ -7,7 +7,12 @@ on:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # The app ships for Windows, so I check there too: path handling, the csc-built loopback helper, Windows-only tests.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     env:
       # Tests and the bundle build never launch Electron, so skip the ~100 MB binary download.
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
