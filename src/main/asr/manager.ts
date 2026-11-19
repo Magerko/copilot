@@ -33,12 +33,18 @@ export interface AsrEvents {
 
 const LANGS = new Set(['ru', 'uk', 'en'])
 
+// A server that has run this long without crashing has proven itself, so the crash budget starts over.
+const STABLE_MS = 60_000
+
 /**
  * I serialize work for the single whisper-server. I never drop finals; a partial is
  * superseded by any newer partial or final of the same utterance, so the queue cannot grow.
  */
 export class AsrManager {
   private sidecar: WhisperSidecar | null = null
+  // One start at a time: the installer, diagnostics and the job queue can all call ensure() at once, and two starts left an orphan server.
+  private starting: Promise<boolean> | null = null
+  private stableTimer: ReturnType<typeof setTimeout> | undefined
   private queue: AsrJob[] = []
   private busy = false
   private restarts = 0
@@ -89,15 +95,27 @@ export class AsrManager {
     this.ev.status(this.st)
   }
 
-  async ensure(): Promise<boolean> {
-    if (this.sidecar?.running) return true
+  /** Starts whisper-server if it is not running; concurrent callers share one start. */
+  ensure(): Promise<boolean> {
+    if (this.sidecar?.running) return Promise.resolve(true)
+    if (!this.starting) {
+      const p: Promise<boolean> = this.startSidecar().finally(() => {
+        if (this.starting === p) this.starting = null
+      })
+      this.starting = p
+    }
+    return this.starting
+  }
+
+  private async startSidecar(): Promise<boolean> {
     const server = this.assets.serverPath(this.cfg.backend)
     if (!server || !this.assets.hasModel(this.cfg.model)) {
       this.st = { ...this.st, error: !server ? 'Не установлен движок распознавания' : `Нет модели ${MODELS[this.cfg.model]?.label ?? this.cfg.model}` }
       this.refreshStatus()
       return false
     }
-    this.sidecar = new WhisperSidecar(
+    // I keep a local handle: by the time an await returns, this.sidecar may belong to a newer start or be null.
+    const sc: WhisperSidecar = new WhisperSidecar(
       {
         serverPath: server,
         modelPath: this.assets.modelPath(this.cfg.model),
@@ -106,9 +124,11 @@ export class AsrManager {
           if (/error|fail|cuda|gpu/i.test(line)) this.ev.log('asr_log', line)
         },
         onExit: (code) => {
-          const output = this.sidecar?.recentOutput ?? []
+          if (this.sidecar !== sc) return // a server that was replaced or stopped on purpose
+          clearTimeout(this.stableTimer)
+          const output = sc.recentOutput
           const hint = diagnoseWhisperFailure(code, output)
-          this.ev.log('asr_exit', { code, hint, output: output.slice(-6) })
+          this.ev.log('asr_exit', { code, hint, output: output.slice(-6), restarts: this.restarts })
           this.sidecar = null
           this.st = { ...this.st, error: `Распознавание остановилось (код ${code})${hint ? `: ${hint}` : ' — перезапуск'}` }
           this.refreshStatus()
@@ -117,14 +137,26 @@ export class AsrManager {
       },
       this.fetch
     )
+    this.sidecar = sc
     try {
-      await this.sidecar.start()
+      await sc.start()
+      if (this.sidecar !== sc) {
+        // stop() or a model switch happened while it was starting: this server is no longer wanted
+        sc.stop()
+        return false
+      }
       this.st = { ...this.st, error: null }
       this.refreshStatus()
+      clearTimeout(this.stableTimer)
+      this.stableTimer = setTimeout(() => {
+        if (this.sidecar === sc && sc.running) this.restarts = 0
+      }, STABLE_MS)
       // GPU builds pay 13–27 s on the first request (spike S2), so I warm it up before the user speaks.
-      void this.sidecar.transcribe(new Int16Array(16000), 'en', '').catch(() => {})
+      void sc.transcribe(new Int16Array(16000), 'en', '').catch(() => {})
       return true
     } catch (e) {
+      sc.stop()
+      if (this.sidecar !== sc) return false
       const message = e instanceof Error ? e.message : String(e)
       this.ev.log('asr_start_fail', { backend: this.cfg.backend, model: this.cfg.model, message })
       this.sidecar = null
@@ -135,8 +167,11 @@ export class AsrManager {
   }
 
   stop(): void {
+    clearTimeout(this.stableTimer)
     this.sidecar?.stop()
     this.sidecar = null
+    // a start still in flight sees it was superseded and stops its server; the next ensure() starts afresh
+    this.starting = null
     this.queue = []
     this.refreshStatus()
   }
@@ -173,9 +208,15 @@ export class AsrManager {
           }
         }
         const lang = this.cfg.language
+        // The server may have been stopped or replaced during the speech check above.
+        const sc = this.sidecar?.running ? this.sidecar : (await this.ensure()) ? this.sidecar : null
+        if (!sc) {
+          if (job.final) this.emit(job, '', null)
+          continue
+        }
         try {
           // No vocabulary in the prompt: whisper.cpp echoes the prompt on noise (phantom "Docker"/"Kubernetes").
-          const r = await this.sidecar!.transcribe(job.pcm, lang, '')
+          const r = await sc.transcribe(job.pcm, lang, '')
           this.st = { ...this.st, lastLatencyMs: r.ms }
           if (job.final) {
             this.ev.status(this.st)
