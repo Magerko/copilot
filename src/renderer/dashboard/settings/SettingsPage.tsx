@@ -4,7 +4,7 @@ import { api } from '../../lib/api'
 import { useAsync } from '../../lib/hooks'
 import { pretty, toAccelerator } from '../../lib/keys'
 import type { Ctx } from '../App'
-import { ErrorText, fmtDate, Section, Toggle } from '../ui'
+import { ErrorText, fmtDate, ReportActions, Section, Toggle } from '../ui'
 import { AudioTab } from './AudioTab'
 import { ProvidersTab } from './Providers'
 
@@ -428,6 +428,7 @@ function DiagnosticsTab() {
           </div>
         ))}
         {!rep && <div className="muted small">Проверит ключи, распознавание, соединение с моделями, горячие клавиши, защиту окна, офлайн-режим и базу.</div>}
+        <ReportActions title="Проблема в Copilot" />
       </Section>
       <Section title="Журнал (без ключей и текстов разговоров)">
         <div className="col mono small scroll" style={{ maxHeight: 280, gap: 2 }}>

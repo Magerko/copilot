@@ -1,5 +1,7 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { ComponentStatus } from '@shared/types'
+import { newIssueUrl } from '@shared/links'
+import { api } from '../lib/api'
 
 export function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (v: boolean) => void; label: ReactNode; hint?: ReactNode }) {
   return (
@@ -42,6 +44,41 @@ export function Meter({ value }: { value: number }) {
   return (
     <div className="meter" aria-label="уровень">
       <i style={{ width: `${pct}%`, background: pct > 85 ? 'var(--warn)' : 'var(--ok)' }} />
+    </div>
+  )
+}
+
+/** Copy the diagnostics report, or open a prefilled GitHub issue with it (the user reviews it there before sending). */
+export function ReportActions({ title }: { title: string }) {
+  const [msg, setMsg] = useState<string | null>(null)
+  const copy = async () => {
+    try {
+      await api.copy(await api.diagReport())
+      setMsg('Отчёт скопирован — вставьте его в сообщение о проблеме.')
+    } catch (e) {
+      setMsg((e as Error).message)
+    }
+  }
+  const issue = async () => {
+    try {
+      const fence = '```'
+      const report = await api.diagReport()
+      await api.open(newIssueUrl(title, ['<!-- What were you doing, what went wrong? -->', '', fence, report, fence].join('\n')))
+    } catch (e) {
+      setMsg((e as Error).message)
+    }
+  }
+  return (
+    <div className="col" style={{ gap: 4 }}>
+      <div className="row wrap">
+        <button className="btn sm" onClick={() => void copy()}>
+          Скопировать отчёт диагностики
+        </button>
+        <button className="btn sm ghost" onClick={() => void issue()}>
+          Сообщить о проблеме на GitHub
+        </button>
+      </div>
+      <span className="small faint">{msg ?? 'В отчёте версии, железо, состояние распознавания и технический журнал — без ключей и текстов разговоров.'}</span>
     </div>
   )
 }

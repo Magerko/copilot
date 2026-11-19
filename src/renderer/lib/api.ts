@@ -136,6 +136,7 @@ export const api = {
   installOcr: () => call<void>('km:ocr:install'),
   hasNvidia: () => call<boolean>('km:gpu'),
   diagnostics: () => call<DiagReport>('km:diagnostics'),
+  diagReport: () => call<string>('km:diagnostics:report'),
   diagLog: () => call<{ at: number; kind: string; data: string }[]>('km:diagnostics:log'),
   open: (url: string) => call<void>('km:open', url)
 }

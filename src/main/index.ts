@@ -16,6 +16,7 @@ import {
 } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
+import { cpus, homedir, release, totalmem } from 'node:os'
 import { join } from 'node:path'
 import type {
   AnswerKind,
@@ -34,13 +35,14 @@ import type {
 } from '@shared/types'
 import { AsrAssets, type AsrBackend } from './asr/assets'
 import { AsrManager } from './asr/manager'
-import { checkEnvironment, checkServer, systemPreflightDeps } from './asr/preflight'
+import { checkEnvironment, checkServer, systemPreflightDeps, type EnvFacts } from './asr/preflight'
 import { SileroGate } from './asr/silero'
 import { BudgetManager } from './budget/budget'
 import { extractText } from './context/importers'
 import { chunkText } from './context/retrieval'
 import { runDiagnostics } from './diagnostics'
 import { exportSession } from './export'
+import { buildReport } from './report'
 import { checkEndpoint, NetGuard } from './net/guard'
 import { PRESETS } from './providers/presets'
 import { ProviderRegistry } from './providers/registry'
@@ -91,6 +93,8 @@ let picker: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
 const shortcutConflicts: string[] = []
+// The last ASR environment check, for the diagnostics report.
+let lastEnv: EnvFacts | null = null
 
 function log(kind: string, data: unknown): void {
   try {
@@ -518,6 +522,11 @@ function lockDownSessions(): void {
   })
 }
 
+async function hasNvidia(): Promise<boolean> {
+  const info = (await app.getGPUInfo('basic')) as { gpuDevice?: { vendorId: number; active?: boolean }[] }
+  return (info.gpuDevice ?? []).some((g) => g.vendorId === 0x10de)
+}
+
 function handle(channel: string, fn: (...args: never[]) => unknown): void {
   ipcMain.handle(channel, async (_e, ...args) => {
     try {
@@ -704,6 +713,7 @@ function registerIpc(): void {
       // instead of explaining an exit code after 160–600 MB have already been fetched.
       const deps = systemPreflightDeps()
       const env = await checkEnvironment(deps)
+      lastEnv = env.facts
       log('asr_preflight', { backend, model, facts: env.facts, issues: env.issues.map((i) => i.id) })
       const block = (issues: typeof env.issues): AsrInstallResult | null => {
         const fatal = issues.filter((i) => i.fatal)
@@ -733,10 +743,7 @@ function registerIpc(): void {
     }
   })
   handle('km:ocr:install', () => ocr.install().then(updateLlmStatus))
-  handle('km:gpu', async () => {
-    const info = (await app.getGPUInfo('basic')) as { gpuDevice?: { vendorId: number; active?: boolean }[] }
-    return (info.gpuDevice ?? []).some((g) => g.vendorId === 0x10de)
-  })
+  handle('km:gpu', () => hasNvidia())
 
   handle('km:diagnostics', () =>
     runDiagnostics({
@@ -752,6 +759,27 @@ function registerIpc(): void {
     })
   )
   handle('km:diagnostics:log', () => db.recentDiag(100))
+  handle('km:diagnostics:report', async () => {
+    if (!lastEnv) lastEnv = (await checkEnvironment(systemPreflightDeps()).catch(() => null))?.facts ?? null
+    const st = s()
+    return buildReport({
+      version: app.getVersion(),
+      electron: process.versions.electron,
+      platform: process.platform,
+      osRelease: release(),
+      arch: process.arch,
+      cpu: cpus()[0]?.model?.trim() ?? '?',
+      cores: cpus().length,
+      ramGb: Math.round(totalmem() / 2 ** 30),
+      homeDir: homedir(),
+      nvidia: await hasNvidia().catch(() => null),
+      asr: asr.status,
+      asrBackend: st.asr.backend,
+      asrThreads: st.asr.threads,
+      env: lastEnv,
+      log: db.recentDiag(200)
+    })
+  })
   handle('km:open', (url: string) => {
     if (/^https:\/\//.test(url)) void shell.openExternal(url)
   })

@@ -3,7 +3,7 @@ import type { AsrPreflightIssue, AsrStatus, Lang, Source } from '@shared/types'
 import { api } from '../../lib/api'
 import { probeLevel } from '../../lib/audio'
 import type { Ctx } from '../App'
-import { ErrorText, Meter, Toggle } from '../ui'
+import { ErrorText, Meter, ReportActions, Toggle } from '../ui'
 
 const ASR_OPTIONS = [
   { backend: 'cpu' as const, model: 'base', title: 'Быстрый (процессор)', size: '≈160 МБ', note: '≈1 с на фразу на CPU. Подходит всем.' },
@@ -108,6 +108,7 @@ export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus |
           {w.message}
         </div>
       ))}
+      {(blocked || err || asr?.error) && <ReportActions title="Распознавание речи не запускается" />}
     </div>
   )
 }
