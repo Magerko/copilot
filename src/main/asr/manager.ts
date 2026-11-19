@@ -36,6 +36,13 @@ const LANGS = new Set(['ru', 'uk', 'en'])
 // A server that has run this long without crashing has proven itself, so the crash budget starts over.
 const STABLE_MS = 60_000
 
+export interface AsrManagerOptions {
+  /** Stop whisper-server after this long without work and with nothing holding it (it keeps ~300 MB). 0 disables. */
+  idleStopMs?: number
+  /** True while something (an active session) wants the server kept warm. */
+  inUse?: () => boolean
+}
+
 /**
  * I serialize work for the single whisper-server. I never drop finals; a partial is
  * superseded by any newer partial or final of the same utterance, so the queue cannot grow.
@@ -45,6 +52,7 @@ export class AsrManager {
   // One start at a time: the installer, diagnostics and the job queue can all call ensure() at once, and two starts left an orphan server.
   private starting: Promise<boolean> | null = null
   private stableTimer: ReturnType<typeof setTimeout> | undefined
+  private idleTimer: ReturnType<typeof setTimeout> | undefined
   private queue: AsrJob[] = []
   private busy = false
   private restarts = 0
@@ -55,7 +63,8 @@ export class AsrManager {
     private fetch: FetchFn,
     private cfg: AsrConfig,
     private ev: AsrEvents,
-    private silero?: SileroGate
+    private silero?: SileroGate,
+    private opts: AsrManagerOptions = {}
   ) {
     this.st = { binary: false, model: cfg.model, modelPresent: false, running: false, lastLatencyMs: null, download: null, error: null }
     this.refreshStatus()
@@ -97,7 +106,10 @@ export class AsrManager {
 
   /** Starts whisper-server if it is not running; concurrent callers share one start. */
   ensure(): Promise<boolean> {
-    if (this.sidecar?.running) return Promise.resolve(true)
+    if (this.sidecar?.running) {
+      this.touch()
+      return Promise.resolve(true)
+    }
     if (!this.starting) {
       const p: Promise<boolean> = this.startSidecar().finally(() => {
         if (this.starting === p) this.starting = null
@@ -151,6 +163,7 @@ export class AsrManager {
       this.stableTimer = setTimeout(() => {
         if (this.sidecar === sc && sc.running) this.restarts = 0
       }, STABLE_MS)
+      this.touch()
       // GPU builds pay 13–27 s on the first request (spike S2), so I warm it up before the user speaks.
       void sc.transcribe(new Int16Array(16000), 'en', '').catch(() => {})
       return true
@@ -168,12 +181,26 @@ export class AsrManager {
 
   stop(): void {
     clearTimeout(this.stableTimer)
+    clearTimeout(this.idleTimer)
     this.sidecar?.stop()
     this.sidecar = null
     // a start still in flight sees it was superseded and stops its server; the next ensure() starts afresh
     this.starting = null
     this.queue = []
     this.refreshStatus()
+  }
+
+  /** Restarts the idle countdown; when it runs out with no work and nothing holding the server, I stop it. */
+  private touch(): void {
+    const ms = this.opts.idleStopMs ?? 0
+    if (!ms) return
+    clearTimeout(this.idleTimer)
+    this.idleTimer = setTimeout(() => {
+      if (!this.sidecar) return
+      if (this.busy || this.queue.length || this.opts.inUse?.()) return this.touch()
+      this.ev.log('asr_idle_stop', { idleMs: ms })
+      this.stop()
+    }, ms)
   }
 
   push(job: AsrJob): void {
@@ -233,6 +260,7 @@ export class AsrManager {
       }
     } finally {
       this.busy = false
+      if (this.sidecar) this.touch()
     }
   }
 

@@ -280,7 +280,6 @@ function applyWindowProtection(): void {
 }
 
 function afterStart(id: string, mode: 'practice' | 'live' | 'meeting'): string {
-  clearTimeout(asrIdleTimer)
   asr.resetSession()
   void asr.ensure()
   warmLocalModel()
@@ -313,18 +312,8 @@ function warmLocalModel(): void {
   ).catch(() => {})
 }
 
-// whisper-server holds ~300 MB; I keep it briefly for a quick restart, then give the memory back.
-let asrIdleTimer: ReturnType<typeof setTimeout> | undefined
-function scheduleAsrIdleStop(): void {
-  clearTimeout(asrIdleTimer)
-  asrIdleTimer = setTimeout(() => {
-    if (!sessionMgr.active) asr.stop()
-  }, 3 * 60_000)
-}
-
 function stopSession(): void {
   sessionMgr.stop()
-  scheduleAsrIdleStop()
   dashboard?.webContents.send('km:capture', { action: 'stop' })
   refreshTray()
 }
@@ -800,7 +789,10 @@ app.whenReady().then(() => {
       },
       log
     },
-    silero
+    silero,
+    // whisper-server holds ~300 MB; I keep it for a quick restart, then give the memory back. This also covers a server
+    // started by diagnostics, the installer or a settings change outside a session.
+    { idleStopMs: 3 * 60_000, inUse: () => sessionMgr.active }
   )
   guard.onBlocked((url, reason) => log('blocked', { url, reason }))
   lockDownSessions()

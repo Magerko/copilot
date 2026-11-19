@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AsrConfig } from '../src/main/asr/manager'
+import type { AsrConfig, AsrManagerOptions } from '../src/main/asr/manager'
 
 // A fake whisper-server: start() resolves when the test says so (or at once with autoStart); every instance is recorded.
 const servers: FakeSidecar[] = []
@@ -45,13 +45,15 @@ const { AsrManager } = await import('../src/main/asr/manager')
 
 const CFG: AsrConfig = { backend: 'cpu', model: 'small', language: 'uk', vocabulary: [], threads: 8 }
 
-function setup() {
+function setup(opts: AsrManagerOptions = {}) {
   servers.length = 0
   const assets = { serverPath: () => '/bin/whisper-server', hasModel: () => true, modelPath: (m: string) => `/models/${m}.bin` }
   const ev = { status: () => {}, segment: vi.fn(), log: vi.fn() }
-  const mgr = new AsrManager(assets as never, (() => Promise.reject(new Error('no net'))) as never, CFG, ev)
+  const mgr = new AsrManager(assets as never, (() => Promise.reject(new Error('no net'))) as never, CFG, ev, undefined, opts)
   return { mgr, ev }
 }
+
+const job = (final = true) => ({ sessionId: 's', utteranceId: 'u', source: 'remote' as const, pcm: new Int16Array(1600), startMs: 0, endMs: 100, final })
 
 afterEach(() => {
   autoStart = false
@@ -118,3 +120,54 @@ describe('AsrManager crash restarts', () => {
   })
 })
 
+describe('AsrManager idle stop', () => {
+  it('stops the server after the idle time when nothing holds it', async () => {
+    vi.useFakeTimers()
+    autoStart = true
+    const { mgr, ev } = setup({ idleStopMs: 180_000, inUse: () => false })
+    await mgr.ensure()
+    await vi.advanceTimersByTimeAsync(179_000)
+    expect(servers[0].stopped).toBe(false)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(servers[0].stopped).toBe(true)
+    expect(mgr.status.running).toBe(false)
+    expect(mgr.status.error).toBeNull()
+    expect(ev.log).toHaveBeenCalledWith('asr_idle_stop', { idleMs: 180_000 })
+  })
+
+  it('keeps the server while a session holds it', async () => {
+    vi.useFakeTimers()
+    autoStart = true
+    let active = true
+    setup({ idleStopMs: 180_000, inUse: () => active }).mgr.ensure()
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(servers[0].stopped).toBe(false)
+    active = false
+    await vi.advanceTimersByTimeAsync(181_000)
+    expect(servers[0].stopped).toBe(true)
+  })
+
+  it('restarts transparently for the next utterance', async () => {
+    vi.useFakeTimers()
+    autoStart = true
+    const { mgr, ev } = setup({ idleStopMs: 1000, inUse: () => false })
+    await mgr.ensure()
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(servers[0].stopped).toBe(true)
+    mgr.push(job())
+    await vi.advanceTimersByTimeAsync(10)
+    expect(servers).toHaveLength(2)
+    expect(ev.segment).toHaveBeenCalledWith(expect.objectContaining({ text: 'привіт', isFinal: true }))
+  })
+
+  it('an intentional stop is not counted as a crash', async () => {
+    vi.useFakeTimers()
+    autoStart = true
+    const { mgr, ev } = setup()
+    await mgr.ensure()
+    mgr.stop()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(servers).toHaveLength(1)
+    expect(ev.log).not.toHaveBeenCalledWith('asr_exit', expect.anything())
+  })
+})
