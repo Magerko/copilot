@@ -4,7 +4,7 @@ import { api } from '../lib/api'
 import { t } from '../lib/i18n'
 import { Markdown } from '../lib/md'
 import type { Ctx } from './App'
-import { pretty } from './Home'
+import { pretty } from '../lib/keys'
 import { Meter } from './ui'
 
 function Prov({ a }: { a?: AnswerEvent }) {

@@ -17,6 +17,7 @@ import type {
 } from '@shared/types'
 
 interface Bridge {
+  platform: string
   invoke<T>(channel: string, ...args: unknown[]): Promise<T>
   onSnapshot(cb: (s: AppSnapshot) => void): () => void
   onSettings(cb: (s: Settings) => void): () => void
@@ -65,6 +66,7 @@ export interface ProviderTestReport {
 
 export const km = (window as unknown as { km: Bridge }).km
 const call = km.invoke
+export const isMac = km.platform === 'darwin'
 
 export const api = {
   state: () => call<InitialState>('km:getState'),
