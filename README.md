@@ -1,62 +1,148 @@
 # Copilot
 
+**English** · [Русский](README.ru.md) · [Українська](README.uk.md) · [简体中文](README.zh.md)
+
 [![CI](https://github.com/Magerko/copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/Magerko/copilot/actions/workflows/ci.yml)
 
-Слушает разговор, распознаёт речь локально, замечает вопросы и показывает короткий
-ответ в небольшом оверлее — с опорой на загруженные документы. Windows.
+Listens to a conversation, transcribes speech locally, notices questions and shows a short
+answer in a small overlay, grounded in the documents you uploaded. Windows.
 
-## Возможности
-- Локальное распознавание речи (whisper.cpp): аудио не уходит в сеть и не пишется на диск.
-- Модель ответов на выбор: локальная (Ollama, LM Studio) или облачная по ключу
-  (OpenAI, Anthropic, Gemini, AnyModel, любой OpenAI-совместимый). Ключи — в DPAPI.
-- Ответы опираются только на загруженные документы; не найденное помечается `[нет в резюме]`.
-- Снимок выделенной области экрана → vision-модель или локальный OCR.
-- Оверлей не забирает фокус, автоподстройка высоты, регулируемая прозрачность.
-- Окна можно исключить из захвата экрана (флаг Windows SetWindowDisplayAffinity;
-  поддерживается не всеми программами захвата).
-- Сворачивание в трей, аварийная остановка, продолжение прошлой сессии.
-- Учёт расхода по платным моделям и лимиты в настройках. Офлайн-режим блокирует внешние вызовы.
-- Без аккаунта и своего сервера.
+## Features
+- Local speech recognition (whisper.cpp): audio never goes to the network and is never written to disk.
+- Answer model of your choice: local (Ollama, LM Studio) or cloud with your own key
+  (OpenAI, Anthropic, Gemini, AnyModel, any OpenAI-compatible server). Keys are stored with DPAPI.
+- Answers rely only on the uploaded documents; anything not found is marked `[not in CV]` (in the answer language).
+- A snapshot of a selected screen area → a vision model or local OCR.
+- The overlay never takes focus, fits its height automatically and has adjustable transparency.
+- Windows can be excluded from screen capture (the Windows flag SetWindowDisplayAffinity;
+  not every capture program honours it).
+- The other person's audio can come from all of Windows or from a specific playback device.
+- Interface in English, Russian, Ukrainian and Simplified Chinese; speech recognition in Russian, Ukrainian and English.
+- Minimize to tray, emergency stop, resume the previous session.
+- Spending tracking for paid models and limits in the settings. Offline mode blocks external calls.
+- No account and no server of our own.
 
-## Скриншоты
-![Главный экран](docs/screenshots/dashboard.png)
+## Screenshots
+The screenshots show the Russian interface.
 
-| Оверлей | Прозрачный фон |
+![Main screen](docs/screenshots/dashboard.png)
+
+| Overlay | Transparent background |
 |---|---|
-| ![Оверлей](docs/screenshots/overlay-answer.png) | ![Прозрачный](docs/screenshots/overlay-transparent.png) |
+| ![Overlay](docs/screenshots/overlay-answer.png) | ![Transparent](docs/screenshots/overlay-transparent.png) |
 
-| Онбординг | Согласия |
+| Onboarding | Consent |
 |---|---|
-| ![Онбординг](docs/screenshots/onboarding.png) | ![Согласия](docs/screenshots/consent.png) |
+| ![Onboarding](docs/screenshots/onboarding.png) | ![Consent](docs/screenshots/consent.png) |
 
-| Провайдеры | Приватность |
+| Providers | Privacy |
 |---|---|
-| ![Провайдеры](docs/screenshots/settings-providers.png) | ![Приватность](docs/screenshots/settings-privacy.png) |
+| ![Providers](docs/screenshots/settings-providers.png) | ![Privacy](docs/screenshots/settings-privacy.png) |
 
-## Первый запуск
-1. Язык → звук (микрофон и системный звук) → распознавание (загрузка ≈ 160 МБ).
-2. Модель: [Ollama](https://ollama.com) подхватывается сама, иначе — провайдер и ключ.
-3. Профиль и документы (PDF/DOCX/TXT).
+## System requirements
+- Windows 10 or 11, 64-bit. Hiding windows from screen capture needs Windows 10 2004 or newer.
+- A CPU with AVX: the Windows builds of whisper.cpp do not start without it.
+- Microsoft Visual C++ Redistributable 2015–2022 (x64) — `vc_redist.x64.exe` from Microsoft.
+- Memory: about 450 MB for the app itself when idle, plus the speech recognition server while
+  it runs (see the table below). The server stops after 3 minutes without work.
+- Disk: the 0.1.0 installer was 145 MB; models and the engine are downloaded separately (see the table).
+- Optional: an NVIDIA GPU for the "Maximum" option. The CUDA build of whisper.cpp ships its own
+  CUDA runtime, only the NVIDIA driver is needed.
+- Headphones are recommended: they keep the other person's voice out of your microphone.
 
-## Горячие клавиши
+## Speech recognition models
+Measured on one computer: a 4.1 s phrase, 6 CPU threads, after warm-up, with the conversation
+language set explicitly. Your numbers will differ with the CPU, GPU and phrase length.
+
+| Option in the app | Model | Download | CPU | NVIDIA GPU (CUDA) | Server memory |
+|---|---|---|---|---|---|
+| Fast (CPU) | base | 148 MB + 9 MB engine | ≈0.6 s | 40–58 ms | ≈265 MB |
+| More accurate (CPU) | small | 488 MB + 9 MB engine | ≈1.9 s | 83 ms | ≈660 MB |
+| Maximum (NVIDIA GPU) | large-v3-turbo q5_0 | 574 MB + 685 MB CUDA engine (≈1.2 GB unpacked) | ≈10 s, not usable | 71–112 ms | ≈540 MB |
+
+- "Mixed — auto-detect" language mode costs an extra pass: on the CPU base takes ≈1.2 s and small ≈4.2 s on the same phrase.
+- On the GPU the first start of a model warms up for 13–27 s; after that it is fast.
+- A later check of base with a fixed language gave 0.88–0.98 s on 2–10 s phrases.
+- Every download is checked against a pinned SHA-256.
+
+## Installation and SmartScreen
+Download the installer from [Releases](https://github.com/Magerko/copilot/releases). It is not
+code-signed yet, so Windows SmartScreen shows "Windows protected your PC" with an unknown publisher.
+Click **More info → Run anyway**. Only download the installer from this repository's Releases page.
+
+Data lives in `%APPDATA%\copilot` and is kept when you uninstall; keys are encrypted with DPAPI
+under your Windows account and have to be entered again on another computer.
+
+## First run
+1. Language → audio (microphone and system audio) → speech recognition (≈160 MB download).
+2. Model: [Ollama](https://ollama.com) is picked up automatically, otherwise choose a provider and enter a key.
+3. Profile and documents (PDF/DOCX/TXT).
+
+## Keyboard shortcuts
 | | |
 |---|---|
-| Показать / скрыть подсказки | `Ctrl+Alt+H` |
-| Ответить сейчас | `Ctrl+Alt+Enter` |
-| Пауза / продолжить | `Ctrl+Alt+L` |
-| Снимок области экрана | `Ctrl+Alt+S` |
-| Подробнее | `Ctrl+Alt+E` |
-| Аварийная остановка | `Ctrl+Alt+Backspace` |
+| Show / hide the overlay | `Ctrl+Alt+H` |
+| Answer now | `Ctrl+Alt+Enter` |
+| Pause / resume | `Ctrl+Alt+L` |
+| Capture a screen region | `Ctrl+Alt+S` |
+| Deep dive | `Ctrl+Alt+E` |
+| Emergency stop | `Ctrl+Alt+Backspace` |
 
-## Для разработчиков
+Shortcuts are recorded by the physical key, so you can set them in any keyboard layout.
+
+## FAQ
+**"whisper-server exited on startup" with any model.**
+Usually one of these:
+- Microsoft Visual C++ Redistributable 2015–2022 (x64) is missing — install it and restart the app.
+- The CPU has no AVX — local recognition will not run on this computer; you can type questions instead.
+- An antivirus blocked or quarantined `whisper-server.exe` — add the app folder to its exclusions.
+- The local port is blocked by a firewall or another copy of the app.
+
+Since 0.3.0 the app checks this before downloading a model and says what exactly is wrong. If it
+still fails, open **Settings → Diagnostics**, press **Copy diagnostics report** and attach it to an
+issue (or press **Report a problem on GitHub**). The report contains versions, hardware, the
+recognition state and a technical log — no keys and no conversation text.
+
+**The other person cannot be heard.**
+In **Settings → Speech & audio** choose the playback device the call goes to (headphones, speakers,
+a virtual mixer channel such as Chat in SteelSeries Sonar) and use **Can it hear the other person?**
+to check. "Automatic" captures all Windows audio, as before.
+
+**Recognition is slow.**
+Set the conversation language explicitly instead of "Mixed", use the "Fast (CPU)" model or an
+NVIDIA GPU. "End of phrase → Faster" sends the phrase after a 0.4 s pause instead of 0.7 s, but a
+question with a pause in it may be split.
+
+**Is the overlay invisible during screen sharing?**
+Not guaranteed. The protection is a Windows flag that only some capture programs honour. Check
+it with a second device before relying on it — the steps are in **Settings → Overlay**.
+
+**Does audio leave the computer?**
+No. Speech is recognised locally. Only the text of the question, recent transcript and relevant
+document excerpts go to the answer model, and only if you chose a cloud model and allowed it.
+
+**How do I change the interface language?**
+**Settings → Overlay → Interface language.** On first start the app follows the Windows language
+and falls back to English.
+
+## Feedback
+- Bugs and ideas: [GitHub Issues](https://github.com/Magerko/copilot/issues). For a bug, attach the
+  diagnostics report from **Settings → Diagnostics**.
+- Pull requests are welcome; please keep one change per PR and run `npm run typecheck` and `npm test`.
+- Translations: the Ukrainian and Chinese texts have not been proofread by native speakers yet.
+  Corrections to `src/shared/i18n/dict.ts` are very welcome.
+- Telegram: [@magerdev1](https://t.me/magerdev1)
+
+## For developers
 ```powershell
 npm install
 npm test
-npm run dev       # разработка
-npm run dist      # установщик в release/
+npm run dev       # development
+npm run dist      # installer in release/
 ```
-Архитектура и решения — в `docs/pipeline/`.
+The playback capture helper is compiled with the C# compiler of .NET Framework 4, which ships with Windows.
+Architecture and decisions are in `docs/pipeline/`.
 
-## Контакты
+## Contacts
 - Telegram: [@magerdev1](https://t.me/magerdev1)
 - GitHub: <https://github.com/Magerko/copilot>
