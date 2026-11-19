@@ -15,6 +15,8 @@ export interface AsrJob {
   startMs: number
   endMs: number
   final: boolean
+  /** A partial with only the tail of the utterance (sliding window); its text is shown with a leading ellipsis. */
+  clipped?: boolean
 }
 
 export interface AsrConfig {
@@ -271,7 +273,7 @@ export class AsrManager {
       source: job.source,
       startMs: job.startMs,
       endMs: job.endMs,
-      text,
+      text: text && job.clipped && !job.final ? `…${text}` : text,
       isFinal: job.final,
       lang
     })

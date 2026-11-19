@@ -160,6 +160,15 @@ describe('AsrManager idle stop', () => {
     expect(ev.segment).toHaveBeenCalledWith(expect.objectContaining({ text: 'привіт', isFinal: true }))
   })
 
+  it('marks the text of a windowed partial with a leading ellipsis', async () => {
+    autoStart = true
+    const { mgr, ev } = setup()
+    mgr.push({ ...job(false), clipped: true })
+    await vi.waitFor(() => expect(ev.segment).toHaveBeenCalledWith(expect.objectContaining({ text: '…привіт', isFinal: false })))
+    mgr.push({ ...job(true), clipped: true })
+    await vi.waitFor(() => expect(ev.segment).toHaveBeenCalledWith(expect.objectContaining({ text: 'привіт', isFinal: true })))
+  })
+
   it('an intentional stop is not counted as a crash', async () => {
     vi.useFakeTimers()
     autoStart = true

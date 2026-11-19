@@ -596,7 +596,7 @@ function registerIpc(): void {
 
   ipcMain.on(
     'km:audio',
-    (_e, m: { sessionId: string; utteranceId: string; source: Source; pcm: ArrayBuffer; startAt: number; endAt: number; final: boolean }) => {
+    (_e, m: { sessionId: string; utteranceId: string; source: Source; pcm: ArrayBuffer; startAt: number; endAt: number; final: boolean; clipped?: boolean }) => {
       if (!sessionMgr.active || m.sessionId !== sessionMgr.snap.sessionId || !sessionMgr.snap.listening) return
       const startedAt = Date.now() - sessionMgr.sessionClockMs()
       asr.push({
@@ -606,7 +606,8 @@ function registerIpc(): void {
         pcm: new Int16Array(m.pcm),
         startMs: Math.max(0, m.startAt - startedAt),
         endMs: Math.max(0, m.endAt - startedAt),
-        final: m.final
+        final: m.final,
+        clipped: !m.final && m.clipped === true
       })
     }
   )

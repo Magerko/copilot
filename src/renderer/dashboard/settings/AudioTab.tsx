@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { AsrPreflightIssue, AsrStatus, Lang, Source } from '@shared/types'
+import type { AsrPreflightIssue, AsrStatus, EndOfSpeech, Lang, Source } from '@shared/types'
 import { api } from '../../lib/api'
 import { probeLevel } from '../../lib/audio'
 import type { Ctx } from '../App'
@@ -230,6 +230,18 @@ export function AudioTab({ ctx, asr }: { ctx: Ctx; asr: AsrStatus | null }) {
               value={s.threads}
               onChange={(e) => void ctx.patch({ asr: { threads: Number(e.target.value) } })}
             />
+          </label>
+          <label className="field">
+            <span>Конец фразы</span>
+            <select
+              className="input"
+              value={ctx.settings.audio.endOfSpeech}
+              onChange={(e) => void ctx.patch({ audio: { endOfSpeech: e.target.value as EndOfSpeech } })}
+            >
+              <option value="reliable">Надёжнее — пауза 0,7 с (по умолчанию)</option>
+              <option value="fast">Быстрее — пауза 0,4 с</option>
+            </select>
+            <span className="small faint">Быстрее — ответ раньше, но вопрос с паузой может разбиться на части. Применяется к следующей сессии.</span>
           </label>
         </div>
         <label className="field">

@@ -204,7 +204,7 @@ export interface Settings {
   offline: boolean
   autoAnswer: boolean
   asr: { backend: 'cpu' | 'cuda'; model: string; language: 'auto' | Lang; vocabulary: string[]; threads: number }
-  audio: { micDeviceId: string | null; captureMic: boolean; captureSystem: boolean }
+  audio: { micDeviceId: string | null; captureMic: boolean; captureSystem: boolean; endOfSpeech: EndOfSpeech }
   contextWindowMin: number
   overlay: OverlaySettings
   shortcuts: Record<ShortcutAction, string>
@@ -321,6 +321,9 @@ export interface AsrPreflightIssue {
 
 /** blocked: a check failed before the large model download, nothing more was downloaded; `force` skips the checks. */
 export type AsrInstallResult = { ok: true; running: boolean; warnings: AsrPreflightIssue[] } | { ok: false; blocked: AsrPreflightIssue[] }
+
+/** How much silence ends a phrase: reliable — 700 ms (the original behaviour), fast — 400 ms. */
+export type EndOfSpeech = 'reliable' | 'fast'
 
 export interface SessionStartOptions {
   mode: 'practice' | 'live' | 'meeting'

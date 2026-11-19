@@ -1,4 +1,4 @@
-import type { Source } from '@shared/types'
+import type { EndOfSpeech, Source } from '@shared/types'
 import { km } from './api'
 
 const RATE = 16000
@@ -28,22 +28,34 @@ export interface VadConfig {
   prerollFrames: number
   maxFrames: number
   partialEveryFrames: number
+  /** A partial carries only the last this-many frames, so its cost stays flat however long the speaker talks. */
+  partialWindowFrames: number
   minSpeechFrames: number
 }
 
-const VAD: VadConfig = {
+export const VAD: VadConfig = {
   startFrames: 3,
   hangoverFrames: 35,
   prerollFrames: 15,
   maxFrames: 1000,
   partialEveryFrames: 50,
+  partialWindowFrames: 400,
   minSpeechFrames: 15
+}
+
+// Silence that ends a phrase: 700 ms (the original value) splits fewer questions at a pause; 400 ms answers sooner.
+export const HANGOVER_FRAMES: Record<EndOfSpeech, number> = { reliable: 35, fast: 20 }
+
+export function vadConfig(endOfSpeech: EndOfSpeech = 'reliable'): VadConfig {
+  return { ...VAD, hangoverFrames: HANGOVER_FRAMES[endOfSpeech] ?? VAD.hangoverFrames }
 }
 
 export interface Utterance {
   id: string
   startAt: number
   pcm: Int16Array
+  /** A partial that holds only the tail of the utterance. */
+  clipped?: boolean
 }
 
 /** Energy VAD with an adaptive noise floor: cheap, deterministic, good enough to cut turns for whisper. */
@@ -97,7 +109,9 @@ export class Vad {
     if (this.silence >= this.cfg.hangoverFrames || this.frames.length >= this.cfg.maxFrames) {
       this.finish(this.silence >= this.cfg.hangoverFrames)
     } else if (this.sinceStart % this.cfg.partialEveryFrames === 0 && this.speech >= this.cfg.minSpeechFrames) {
-      this.onPartial({ id: this.id, startAt: this.startAt, pcm: toInt16(this.frames) })
+      // Re-sending the whole utterance every second made partial work grow quadratically with its length.
+      const skip = Math.max(0, this.frames.length - this.cfg.partialWindowFrames)
+      this.onPartial({ id: this.id, startAt: this.startAt + skip * 20, pcm: toInt16(skip ? this.frames.slice(skip) : this.frames), clipped: skip > 0 })
     }
     return rms
   }
@@ -141,6 +155,7 @@ export interface CaptureOptions {
   micDeviceId: string | null
   captureMic: boolean
   captureSystem: boolean
+  endOfSpeech?: EndOfSpeech
 }
 
 export class CaptureController {
@@ -190,10 +205,11 @@ export class CaptureController {
       const node = new AudioWorkletNode(ctx, 'km-pcm')
       ctx.createMediaStreamSource(stream).connect(node)
       const send = (u: Utterance, final: boolean) =>
-        km.sendAudio({ sessionId: o.sessionId, utteranceId: u.id, source, pcm: u.pcm.buffer, startAt: u.startAt, endAt: Date.now(), final })
+        km.sendAudio({ sessionId: o.sessionId, utteranceId: u.id, source, pcm: u.pcm.buffer, startAt: u.startAt, endAt: Date.now(), final, clipped: !!u.clipped })
       const vad = new Vad(
         (u) => send(u, false),
-        (u) => send(u, true)
+        (u) => send(u, true),
+        vadConfig(o.endOfSpeech)
       )
       const ch: Channel = { stream, ctx, node, vad, level: 0, levelTimer: 0 }
       node.port.onmessage = (e: MessageEvent<Float32Array>) => {
