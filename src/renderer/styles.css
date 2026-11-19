@@ -16,8 +16,10 @@
   --radius: 10px;
   --radius-sm: 6px;
   --shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
-  --font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --mono: 'Cascadia Code', 'Cascadia Mono', Consolas, monospace;
+  /* Segoe UI has no CJK glyphs; the Chinese UI and Chinese transcripts fall through to the system CJK fonts. */
+  --cjk: 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', 'Noto Sans SC';
+  --font: 'Segoe UI Variable Text', 'Segoe UI', var(--cjk), system-ui, -apple-system, sans-serif;
+  --mono: 'Cascadia Code', 'Cascadia Mono', Consolas, var(--cjk), monospace;
   color-scheme: dark;
 }
 
@@ -53,6 +55,8 @@ body {
   font: 14px/1.5 var(--font);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
+  /* Translated strings, long model IDs and paths must wrap instead of pushing the layout wider. */
+  overflow-wrap: break-word;
 }
 
 button,
