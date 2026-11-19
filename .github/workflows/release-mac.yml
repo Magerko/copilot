@@ -4,9 +4,11 @@ name: Release (macOS)
 # - "Run workflow" (workflow_dispatch): pick the branch that carries the mac build config (currently `macos`).
 #   The .dmg is uploaded as a downloadable artifact — handy for testing before macos is merged into main.
 # - push of a v* tag: also attaches the .dmg to the matching GitHub Release (use once macos is merged into main).
+# The tag trigger is off until a mac build config (dist:mac) lands in main: on main this job can only fail, and its
+# `gh release edit --notes` would overwrite the Windows release notes. Re-enable with:
+#   push:
+#     tags: ['v*']
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
