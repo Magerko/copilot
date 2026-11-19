@@ -10,6 +10,7 @@ import type {
   OutgoingPreview,
   Profile,
   ProviderConfig,
+  UiLang,
   ProviderPreset,
   ResumableSession,
   ScreenTask,
@@ -40,6 +41,7 @@ export interface PickerInit {
   scale: number
   hasVision: boolean
   ocr: boolean
+  uiLang: UiLang
 }
 
 export interface PresetInfo {

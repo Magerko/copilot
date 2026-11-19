@@ -1,3 +1,4 @@
+import { t } from '@shared/i18n'
 import { BrowserWindow, screen, type Rectangle } from 'electron'
 import { join } from 'node:path'
 import { release } from 'node:os'
@@ -82,7 +83,7 @@ export function createOverlay(o: OverlaySettings): BrowserWindow {
     // I make it transparent so the panel background can be semi-see-through while the text stays fully opaque (CSS controls the alpha).
     transparent: true,
     backgroundColor: '#00000000',
-    title: 'Copilot — подсказки',
+    title: t('Copilot — подсказки'),
     webPreferences: { ...webPreferences, backgroundThrottling: false }
   })
   if (o.pinned) win.setAlwaysOnTop(true, 'screen-saver')

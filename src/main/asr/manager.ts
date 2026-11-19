@@ -1,3 +1,4 @@
+import { t } from '@shared/i18n'
 import type { AsrStatus, Lang, Source, TranscriptSegment } from '@shared/types'
 import type { FetchFn } from '../providers/adapter'
 import { AsrAssets, MODELS, type AsrBackend } from './assets'
@@ -124,7 +125,12 @@ export class AsrManager {
   private async startSidecar(): Promise<boolean> {
     const server = this.assets.serverPath(this.cfg.backend)
     if (!server || !this.assets.hasModel(this.cfg.model)) {
-      this.st = { ...this.st, error: !server ? 'Не установлен движок распознавания' : `Нет модели ${MODELS[this.cfg.model]?.label ?? this.cfg.model}` }
+      this.st = {
+        ...this.st,
+        error: !server
+          ? t('Не установлен движок распознавания')
+          : t('Нет модели {v}', { v: MODELS[this.cfg.model] ? t(MODELS[this.cfg.model].label) : this.cfg.model })
+      }
       this.refreshStatus()
       return false
     }
@@ -144,7 +150,12 @@ export class AsrManager {
           const hint = diagnoseWhisperFailure(code, output)
           this.ev.log('asr_exit', { code, hint, output: output.slice(-6), restarts: this.restarts })
           this.sidecar = null
-          this.st = { ...this.st, error: `Распознавание остановилось (код ${code})${hint ? `: ${hint}` : ' — перезапуск'}` }
+          this.st = {
+            ...this.st,
+            error: hint
+              ? t('Распознавание остановилось (код {code}): {hint}', { code, hint })
+              : t('Распознавание остановилось (код {code}) — перезапуск', { code })
+          }
           this.refreshStatus()
           if (this.restarts++ < 3) setTimeout(() => void this.ensure(), 1000)
         }

@@ -1,5 +1,6 @@
+import { locale, t, UI_LANG_NAMES, UI_LANGS } from '@shared/i18n'
 import { useState, type ReactNode } from 'react'
-import type { ComponentStatus } from '@shared/types'
+import type { ComponentStatus, UiLang } from '@shared/types'
 import { newIssueUrl } from '@shared/links'
 import { api } from '../lib/api'
 
@@ -42,7 +43,7 @@ export function Section({ title, children, aside }: { title: string; children: R
 export function Meter({ value }: { value: number }) {
   const pct = Math.min(100, Math.round(Math.sqrt(Math.max(0, value)) * 220))
   return (
-    <div className="meter" aria-label="уровень">
+    <div className="meter" aria-label={t('уровень')}>
       <i style={{ width: `${pct}%`, background: pct > 85 ? 'var(--warn)' : 'var(--ok)' }} />
     </div>
   )
@@ -54,7 +55,7 @@ export function ReportActions({ title }: { title: string }) {
   const copy = async () => {
     try {
       await api.copy(await api.diagReport())
-      setMsg('Отчёт скопирован — вставьте его в сообщение о проблеме.')
+      setMsg(t('Отчёт скопирован — вставьте его в сообщение о проблеме.'))
     } catch (e) {
       setMsg((e as Error).message)
     }
@@ -72,14 +73,29 @@ export function ReportActions({ title }: { title: string }) {
     <div className="col" style={{ gap: 4 }}>
       <div className="row wrap">
         <button className="btn sm" onClick={() => void copy()}>
-          Скопировать отчёт диагностики
+          {t('Скопировать отчёт диагностики')}
         </button>
         <button className="btn sm ghost" onClick={() => void issue()}>
-          Сообщить о проблеме на GitHub
+          {t('Сообщить о проблеме на GitHub')}
         </button>
       </div>
-      <span className="small faint">{msg ?? 'В отчёте версии, железо, состояние распознавания и технический журнал — без ключей и текстов разговоров.'}</span>
+      <span className="small faint">
+        {msg ?? t('В отчёте версии, железо, состояние распознавания и технический журнал — без ключей и текстов разговоров.')}
+      </span>
     </div>
+  )
+}
+
+/** Language names stay in their own language, so anyone can find theirs whatever the current UI language is. */
+export function UiLangSelect({ value, onChange }: { value: UiLang; onChange: (l: UiLang) => void }) {
+  return (
+    <select className="input" value={value} onChange={(e) => onChange(e.target.value as UiLang)}>
+      {UI_LANGS.map((l) => (
+        <option key={l} value={l}>
+          {UI_LANG_NAMES[l]}
+        </option>
+      ))}
+    </select>
   )
 }
 
@@ -88,5 +104,5 @@ export function ErrorText({ text }: { text: string | null }) {
 }
 
 export function fmtDate(ms: number): string {
-  return new Date(ms).toLocaleString('ru-RU', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+  return new Date(ms).toLocaleString(locale(), { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
 }

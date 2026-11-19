@@ -1,3 +1,4 @@
+import { detectUiLang, setLang, t, tk } from '@shared/i18n'
 import {
   app,
   BrowserWindow,
@@ -78,7 +79,8 @@ const systemAudio = new NativeLoopback(app.isPackaged ? join(process.resourcesPa
 mkdirSync(dataDir, { recursive: true })
 
 const guard = new NetGuard()
-const settings = new SettingsStore(join(dataDir, 'settings.json'), join(dataDir, 'providers.json'))
+const settings = new SettingsStore(join(dataDir, 'settings.json'), join(dataDir, 'providers.json'), detectUiLang(app.getPreferredSystemLanguages()))
+setLang(settings.get().uiLang)
 const db = new Db(join(dataDir, 'kairos.db'))
 const interrupted = db.recoverInterrupted()
 let secrets: SecretStore
@@ -115,7 +117,7 @@ function s(): Settings {
 
 function ensureDefaultProfile(): void {
   if (!db.listProfiles().length) {
-    db.upsertProfile({ id: 'default', name: 'Основной', preset: 'backend', style: 'natural', notes: '' })
+    db.upsertProfile({ id: 'default', name: t('Основной'), preset: 'backend', style: 'natural', notes: '' })
   }
 }
 
@@ -153,22 +155,34 @@ function updateLlmStatus(): void {
   sessionMgr.snap.status.llm = quick
     ? {
         state: st.offline && !quick.isLocal ? 'error' : tOk ? 'ok' : tOk === false ? 'error' : 'warn',
-        label: `${quick.cfg.label} · ${quick.model}${quick.isLocal ? ' · локально' : ' · облако'}${tOk === undefined ? ' · не проверено' : tOk ? '' : ' · последний запрос с ошибкой'}`
+        label: [
+          quick.cfg.label,
+          quick.model,
+          quick.isLocal ? t('локально') : t('облако'),
+          tOk === undefined ? t('не проверено') : tOk ? '' : t('последний запрос с ошибкой')
+        ]
+          .filter(Boolean)
+          .join(' · ')
       }
-    : { state: 'warn', label: 'модель не выбрана' }
+    : { state: 'warn', label: t('модель не выбрана') }
   const vOk = vision ? registry.visionOk.get(`${vision.cfg.id}/${vision.model}`) : undefined
   sessionMgr.snap.status.vision = vision
     ? {
         state: vOk === false ? 'error' : vOk ? 'ok' : 'warn',
-        label: `${vision.model}${vOk ? '' : vOk === false ? ' · проверка не пройдена' : ' · не проверено'}`
+        label: vOk ? vision.model : `${vision.model} · ${vOk === false ? t('проверка не пройдена') : t('не проверено')}`
       }
-    : { state: ocr.installed() ? 'warn' : 'off', label: ocr.installed() ? 'только локальный OCR' : 'выкл.' }
-  sessionMgr.snap.status.network = st.offline ? { state: 'warn', label: 'офлайн-режим: внешние вызовы заблокированы' } : { state: 'ok', label: 'онлайн' }
+    : { state: ocr.installed() ? 'warn' : 'off', label: ocr.installed() ? t('только локальный OCR') : t('выкл.') }
+  sessionMgr.snap.status.network = st.offline ? { state: 'warn', label: t('офлайн-режим: внешние вызовы заблокированы') } : { state: 'ok', label: t('онлайн') }
   emit()
 }
 
 function applySettings(prev: Settings | null): void {
   const st = s()
+  setLang(st.uiLang)
+  if (prev && prev.uiLang !== st.uiLang) {
+    refreshTray()
+    applyProtection()
+  }
   guard.setOffline(st.offline)
   budget.update(st.budget, st.pricing)
   asr.setConfig(asrConfig())
@@ -193,12 +207,12 @@ function applyProtection(): void {
   sessionMgr.setStatus(
     'protection',
     !want
-      ? { state: 'off', label: 'выкл.' }
+      ? { state: 'off', label: t('выкл.') }
       : !supported
-        ? { state: 'error', label: 'не поддерживается этой версией Windows' }
+        ? { state: 'error', label: t('не поддерживается этой версией Windows') }
         : live
-          ? { state: 'warn', label: 'флаг установлен — работает не со всеми программами захвата, проверьте у получателя' }
-          : { state: 'warn', label: 'включится при показе подсказок' }
+          ? { state: 'warn', label: t('флаг установлен — работает не со всеми программами захвата, проверьте у получателя') }
+          : { state: 'warn', label: t('включится при показе подсказок') }
   )
 }
 
@@ -218,7 +232,7 @@ function ensureOverlay(): BrowserWindow {
   overlay.on('resized', save)
   overlay.on('closed', () => {
     overlay = null
-    sessionMgr.setStatus('overlay', { state: 'off', label: 'скрыт' })
+    sessionMgr.setStatus('overlay', { state: 'off', label: t('скрыт') })
   })
   overlay.webContents.once('did-finish-load', () => {
     overlay?.webContents.send('km:settings', s())
@@ -233,13 +247,13 @@ function showOverlay(): void {
   w.setBounds(sanitizeBounds(w.getBounds()))
   // I show it inactive so the foreground window (IDE, Zoom) keeps keyboard focus (spike S1).
   w.showInactive()
-  sessionMgr.setStatus('overlay', { state: 'ok', label: s().overlay.expanded ? 'развёрнут' : 'компактный' })
+  sessionMgr.setStatus('overlay', { state: 'ok', label: s().overlay.expanded ? t('развёрнут') : t('компактный') })
 }
 
 function toggleOverlay(): void {
   if (overlay?.isVisible()) {
     overlay.hide()
-    sessionMgr.setStatus('overlay', { state: 'off', label: 'скрыт' })
+    sessionMgr.setStatus('overlay', { state: 'off', label: t('скрыт') })
   } else showOverlay()
 }
 
@@ -261,7 +275,7 @@ function makeDashboard(): BrowserWindow {
     // I nudge once so the window doesn't just "vanish" the first time.
     if (!trayHintShown && tray) {
       trayHintShown = true
-      tray.displayBalloon?.({ title: 'Copilot', content: 'Свёрнуто в трей. Нажмите значок, чтобы открыть.' })
+      tray.displayBalloon?.({ title: 'Copilot', content: t('Свёрнуто в трей. Нажмите значок, чтобы открыть.') })
     }
   }
   w.on('close', (e) => {
@@ -381,20 +395,20 @@ function registerShortcuts(): void {
   for (const [action, accel] of Object.entries(s().shortcuts) as [ShortcutAction, string][]) {
     if (!accel) continue
     try {
-      if (!globalShortcut.register(accel, SHORTCUT_ACTIONS[action])) shortcutConflicts.push(`${accel} (${action}) занято другой программой`)
+      if (!globalShortcut.register(accel, SHORTCUT_ACTIONS[action])) shortcutConflicts.push(t('{accel} ({action}) занято другой программой', { accel, action }))
     } catch {
-      shortcutConflicts.push(`${accel} (${action}) — некорректное сочетание`)
+      shortcutConflicts.push(t('{accel} ({action}) — некорректное сочетание', { accel, action }))
     }
   }
   if (shortcutConflicts.length) log('shortcut_conflicts', shortcutConflicts)
 }
 
-const SCREEN_DENIED = 'Снимки экрана выключены — разрешите их в «Настройки → Приватность»'
+const SCREEN_DENIED = tk('Снимки экрана выключены — разрешите их в «Настройки → Приватность»')
 
 async function beginRegion(): Promise<void> {
   if (picker) return
   if (!s().consent.screen) {
-    sessionMgr.notice(SCREEN_DENIED)
+    sessionMgr.notice(t(SCREEN_DENIED))
     return
   }
   const cursor = screen.getCursorScreenPoint()
@@ -406,7 +420,7 @@ async function beginRegion(): Promise<void> {
     const size = { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) }
     const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size })
     const src = sources.find((x) => x.display_id === String(display.id)) ?? sources[0]
-    if (!src) throw new Error('Не удалось получить изображение экрана')
+    if (!src) throw new Error(t('Не удалось получить изображение экрана'))
     const dataUrl = src.thumbnail.toDataURL()
     picker = createPicker(display)
     applyWindowProtection()
@@ -415,7 +429,13 @@ async function beginRegion(): Promise<void> {
       if (overlayWasVisible && !protectedOverlay) overlay?.showInactive()
     })
     picker.webContents.once('did-finish-load', () => {
-      picker?.webContents.send('km:picker-init', { dataUrl, scale: display.scaleFactor, hasVision: !!registry.resolve('vision', s()), ocr: ocr.installed() })
+      picker?.webContents.send('km:picker-init', {
+        dataUrl,
+        scale: display.scaleFactor,
+        hasVision: !!registry.resolve('vision', s()),
+        ocr: ocr.installed(),
+        uiLang: s().uiLang
+      })
       picker?.show()
       picker?.focus()
     })
@@ -428,7 +448,7 @@ async function beginRegion(): Promise<void> {
 async function submitRegion(pngBase64: string, task: ScreenTask, withCode: boolean, codeLang: string): Promise<void> {
   picker?.close()
   if (!s().consent.screen) {
-    sessionMgr.notice(SCREEN_DENIED)
+    sessionMgr.notice(t(SCREEN_DENIED))
     return
   }
   let img = nativeImage.createFromBuffer(Buffer.from(pngBase64, 'base64'))
@@ -442,11 +462,11 @@ async function submitRegion(pngBase64: string, task: ScreenTask, withCode: boole
     return
   }
   try {
-    sessionMgr.notice('Модель без vision — использован локальный OCR (качество зависит от чёткости текста)')
+    sessionMgr.notice(t('Модель без vision — использован локальный OCR (качество зависит от чёткости текста)'))
     const text = await ocr.recognize(png)
-    await sessionMgr.screen(null, text || '(OCR не нашёл текста)', task, withCode, codeLang)
+    await sessionMgr.screen(null, text || t('(OCR не нашёл текста)'), task, withCode, codeLang)
   } catch (e) {
-    sessionMgr.notice(`Снимок не отправлен: ${e instanceof Error ? e.message : String(e)}`)
+    sessionMgr.notice(t('Снимок не отправлен: {v}', { v: e instanceof Error ? e.message : String(e) }))
   }
 }
 
@@ -461,10 +481,10 @@ function outgoingPreview(): OutgoingPreview {
   return {
     recipients: [...seen.values()],
     items: [
-      'Аудио не покидает компьютер — распознаётся локально (whisper.cpp)',
-      'Провайдеру ответов уходит: текст текущего вопроса, последние минуты транскрипта, подходящие фрагменты CV/JD и заметки профиля',
-      'Снимки экрана — только после вашего выделения и подтверждения',
-      st.history && st.consent.history ? 'История сохраняется только на этом компьютере (SQLite)' : 'История не сохраняется'
+      t('Аудио не покидает компьютер — распознаётся локально (whisper.cpp)'),
+      t('Провайдеру ответов уходит: текст текущего вопроса, последние минуты транскрипта, подходящие фрагменты CV/JD и заметки профиля'),
+      t('Снимки экрана — только после вашего выделения и подтверждения'),
+      st.history && st.consent.history ? t('История сохраняется только на этом компьютере (SQLite)') : t('История не сохраняется')
     ]
   }
 }
@@ -472,18 +492,18 @@ function outgoingPreview(): OutgoingPreview {
 function refreshTray(): void {
   if (!tray) return
   const active = sessionMgr.active
-  tray.setToolTip(active ? (sessionMgr.snap.listening ? 'Copilot — слушает' : 'Copilot — пауза') : 'Copilot')
+  tray.setToolTip(active ? (sessionMgr.snap.listening ? t('Copilot — слушает') : t('Copilot — пауза')) : 'Copilot')
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Открыть Copilot', click: showDashboard },
-      { label: 'Показать/скрыть подсказки', click: toggleOverlay },
+      { label: t('Открыть Copilot'), click: showDashboard },
+      { label: t('Показать/скрыть подсказки'), click: toggleOverlay },
       active
-        ? { label: sessionMgr.snap.listening ? 'Пауза' : 'Продолжить', click: toggleListen }
-        : { label: 'Начать сессию', click: () => startSession('live') },
-      ...(active ? [{ label: 'Завершить сессию', click: stopSession }] : []),
+        ? { label: sessionMgr.snap.listening ? t('Пауза') : t('Продолжить'), click: toggleListen }
+        : { label: t('Начать сессию'), click: () => startSession('live') },
+      ...(active ? [{ label: t('Завершить сессию'), click: stopSession }] : []),
       { type: 'separator' },
-      { label: 'Аварийная остановка', click: panic },
-      { label: 'Выход', click: () => app.quit() }
+      { label: t('Аварийная остановка'), click: panic },
+      { label: t('Выход'), click: () => app.quit() }
     ])
   )
 }
@@ -547,7 +567,7 @@ function handle(channel: string, fn: (...args: never[]) => unknown): void {
 function registerIpc(): void {
   for (const action of ['devices', 'start', 'stop'] as const) {
     ipcMain.handle(`km:system-audio:${action}`, async (event, token: string, deviceId: string) => {
-      if (event.sender !== dashboard?.webContents) return { ok: false, error: 'Недопустимое окно захвата' }
+      if (event.sender !== dashboard?.webContents) return { ok: false, error: t('Недопустимое окно захвата') }
       try {
         const value =
           action === 'devices'
@@ -619,7 +639,10 @@ function registerIpc(): void {
 
   ipcMain.on(
     'km:audio',
-    (_e, m: { sessionId: string; utteranceId: string; source: Source; pcm: ArrayBuffer; startAt: number; endAt: number; final: boolean; clipped?: boolean }) => {
+    (
+      _e,
+      m: { sessionId: string; utteranceId: string; source: Source; pcm: ArrayBuffer; startAt: number; endAt: number; final: boolean; clipped?: boolean }
+    ) => {
       if (!sessionMgr.active || m.sessionId !== sessionMgr.snap.sessionId || !sessionMgr.snap.listening) return
       const startedAt = Date.now() - sessionMgr.sessionClockMs()
       asr.push({
@@ -672,7 +695,7 @@ function registerIpc(): void {
     return saved
   })
   handle('km:profiles:remove', (id: string) => {
-    if (db.listProfiles().length <= 1) throw new Error('Нельзя удалить последний профиль')
+    if (db.listProfiles().length <= 1) throw new Error(t('Нельзя удалить последний профиль'))
     db.deleteProfile(id)
     if (s().activeProfileId === id) settings.patch({ activeProfileId: db.listProfiles()[0].id })
     sessionMgr.reloadKnowledge()
@@ -680,14 +703,14 @@ function registerIpc(): void {
   handle('km:knowledge:list', (profileId: string) => db.listDocs(profileId))
   handle('km:knowledge:import', async (profileId: string, kind: 'cv' | 'jd' | 'notes') => {
     const r = await dialog.showOpenDialog(dashboard!, {
-      title: 'Выберите документ',
+      title: t('Выберите документ'),
       properties: ['openFile'],
-      filters: [{ name: 'Документы', extensions: ['pdf', 'docx', 'txt', 'md'] }]
+      filters: [{ name: t('Документы'), extensions: ['pdf', 'docx', 'txt', 'md'] }]
     })
     if (r.canceled || !r.filePaths[0]) return null
     const path = r.filePaths[0]
     const text = await extractText(path)
-    if (!text.trim()) throw new Error('В документе не найден текст (возможно, это скан — нужен OCR)')
+    if (!text.trim()) throw new Error(t('В документе не найден текст (возможно, это скан — нужен OCR)'))
     const pieces = chunkText(text)
     const docId = randomUUID()
     const name = path.split(/[\\/]/).pop()!
@@ -850,14 +873,22 @@ app.whenReady().then(() => {
       segment: (seg) => sessionMgr.onSegment(seg),
       status: (st) => {
         sessionMgr.snap.status.asr = st.download
-          ? { state: 'busy', label: `загрузка ${st.download.name}: ${Math.round((st.download.received / Math.max(1, st.download.total)) * 100)}%` }
+          ? {
+              state: 'busy',
+              label: t('загрузка {name}: {v}%', { name: st.download.name, v: Math.round((st.download.received / Math.max(1, st.download.total)) * 100) })
+            }
           : st.error
             ? { state: 'error', label: st.error }
             : !st.binary || !st.modelPresent
-              ? { state: 'warn', label: 'не установлено' }
+              ? { state: 'warn', label: t('не установлено') }
               : st.running
-                ? { state: 'ok', label: `whisper ${st.model} · локально${st.lastLatencyMs ? ` · ${st.lastLatencyMs} мс` : ''}` }
-                : { state: 'ok', label: `whisper ${st.model} · установлен` }
+                ? {
+                    state: 'ok',
+                    label: st.lastLatencyMs
+                      ? t('whisper {model} · локально · {ms} мс', { model: st.model, ms: st.lastLatencyMs })
+                      : t('whisper {model} · локально', { model: st.model })
+                  }
+                : { state: 'ok', label: t('whisper {model} · установлен', { model: st.model }) }
         broadcast('km:asr', st)
         emit()
       },
@@ -873,7 +904,7 @@ app.whenReady().then(() => {
   registerIpc()
   applySettings(null)
   applyProtection()
-  if (interrupted) sessionMgr.snap.notice = 'Прошлая сессия завершилась аварийно — её транскрипт сохранён в «Истории».'
+  if (interrupted) sessionMgr.snap.notice = t('Прошлая сессия завершилась аварийно — её транскрипт сохранён в «Истории».')
 
   const icon = nativeImage.createFromBuffer(appIcon(64))
   tray = new Tray(icon.resize({ width: 16, height: 16 }))

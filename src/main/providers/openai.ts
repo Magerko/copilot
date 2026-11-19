@@ -1,3 +1,4 @@
+import { t } from '@shared/i18n'
 import type { ChatMessage, ChatRequest, ModelInfo, StreamChunk } from '@shared/types'
 import { joinUrl, type AdapterDeps, type ProviderAdapter } from './adapter'
 import { fromHttp, ProviderError, rejectsParam } from './errors'
@@ -89,7 +90,7 @@ export class OpenAiAdapter implements ProviderAdapter {
       if (!culprit) throw err
       this.dropped.add(culprit)
     }
-    throw new ProviderError({ code: 'bad_request', message: 'Провайдер отклонил запрос' })
+    throw new ProviderError({ code: 'bad_request', message: t('Провайдер отклонил запрос') })
   }
 
   private body(req: ChatRequest): Record<string, unknown> {

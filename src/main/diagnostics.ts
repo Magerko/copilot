@@ -1,3 +1,4 @@
+import { t, tk } from '@shared/i18n'
 import type { DiagCheck, DiagReport, ModelRole, Settings } from '@shared/types'
 import type { AsrManager } from './asr/manager'
 import type { NetGuard } from './net/guard'
@@ -18,7 +19,7 @@ export interface DiagDeps {
   guard: NetGuard
 }
 
-const ROLE_LABEL: Partial<Record<ModelRole, string>> = { quick_answer: 'Быстрый ответ', deep_answer: 'Подробный ответ', vision: 'Изображения' }
+const ROLE_LABEL: Partial<Record<ModelRole, string>> = { quick_answer: tk('Быстрый ответ'), deep_answer: tk('Подробный ответ'), vision: tk('Изображения') }
 
 export async function runDiagnostics(d: DiagDeps): Promise<DiagReport> {
   const checks: DiagCheck[] = []
@@ -26,74 +27,84 @@ export async function runDiagnostics(d: DiagDeps): Promise<DiagReport> {
 
   add(
     'secrets',
-    'Хранилище ключей (DPAPI)',
+    t('Хранилище ключей (DPAPI)'),
     d.secretsOk,
-    d.secretsOk ? 'Ключи шифруются системой Windows под вашей учётной записью' : 'Шифрование недоступно — ключи не сохраняются'
+    d.secretsOk ? t('Ключи шифруются системой Windows под вашей учётной записью') : t('Шифрование недоступно — ключи не сохраняются')
   )
 
   const st = d.asr.status
-  if (!st.binary || !st.modelPresent) add('asr', 'Распознавание речи', false, 'Не установлено — откройте «Речь и звук» → «Установить»')
+  if (!st.binary || !st.modelPresent) add('asr', t('Распознавание речи'), false, t('Не установлено — откройте «Речь и звук» → «Установить»'))
   else {
     const ok = await d.asr.ensure()
     add(
       'asr',
-      'Распознавание речи',
+      t('Распознавание речи'),
       ok,
       ok
-        ? `whisper ${st.model} запущен локально${st.lastLatencyMs ? `, последняя задержка ${st.lastLatencyMs} мс` : ''}`
-        : (d.asr.status.error ?? 'не запускается')
+        ? st.lastLatencyMs
+          ? t('whisper {model} запущен локально, последняя задержка {ms} мс', { model: st.model, ms: st.lastLatencyMs })
+          : t('whisper {model} запущен локально', { model: st.model })
+        : (d.asr.status.error ?? t('не запускается'))
     )
   }
 
   for (const role of Object.keys(ROLE_LABEL) as ModelRole[]) {
-    const t = d.registry.resolve(role, d.settings)
-    if (!t) {
-      add(`role:${role}`, ROLE_LABEL[role]!, role === 'quick_answer' ? false : null, 'Модель не выбрана')
+    const target = d.registry.resolve(role, d.settings)
+    if (!target) {
+      add(`role:${role}`, t(ROLE_LABEL[role]!), role === 'quick_answer' ? false : null, t('Модель не выбрана'))
       continue
     }
     const t0 = Date.now()
     try {
-      await d.registry.models(t.cfg.id, true)
-      add(`role:${role}`, ROLE_LABEL[role]!, true, `${t.cfg.label} · ${t.model} — соединение ${Date.now() - t0} мс${t.isLocal ? ' · локально' : ''}`)
+      await d.registry.models(target.cfg.id, true)
+      add(
+        `role:${role}`,
+        t(ROLE_LABEL[role]!),
+        true,
+        t('{label} · {model} — соединение {ms} мс', { label: target.cfg.label, model: target.model, ms: Date.now() - t0 }) +
+          (target.isLocal ? ` · ${t('локально')}` : '')
+      )
     } catch (e) {
       const err = toAppError(e)
-      add(`role:${role}`, ROLE_LABEL[role]!, false, `${t.cfg.label}: ${err.message}${err.detail ? ` (${err.detail})` : ''}`)
+      add(`role:${role}`, t(ROLE_LABEL[role]!), false, `${target.cfg.label}: ${err.message}${err.detail ? ` (${err.detail})` : ''}`)
     }
   }
 
   add(
     'shortcuts',
-    'Горячие клавиши',
+    t('Горячие клавиши'),
     d.shortcutConflicts.length === 0,
-    d.shortcutConflicts.length ? `Конфликты: ${d.shortcutConflicts.join('; ')}` : 'Все сочетания зарегистрированы, конфликтов нет'
+    d.shortcutConflicts.length ? t('Конфликты: {v}', { v: d.shortcutConflicts.join('; ') }) : t('Все сочетания зарегистрированы, конфликтов нет')
   )
   add(
     'protection',
-    'Защита окна подсказок от захвата',
+    t('Защита окна подсказок от захвата'),
     d.protectionSupported ? null : false,
     d.protectionSupported
-      ? 'Системный флаг WDA_EXCLUDEFROMCAPTURE доступен. Результат зависит от способа захвата — проверьте у получателя: начните демонстрацию экрана и попросите собеседника сказать, видно ли окно подсказок.'
-      : 'Нужна Windows 10 2004 или новее'
+      ? t(
+          'Системный флаг WDA_EXCLUDEFROMCAPTURE доступен. Результат зависит от способа захвата — проверьте у получателя: начните демонстрацию экрана и попросите собеседника сказать, видно ли окно подсказок.'
+        )
+      : t('Нужна Windows 10 2004 или новее')
   )
 
   if (d.settings.offline) {
     try {
       await d.guard.fetch('https://example.com/')
-      add('offline', 'Офлайн-режим', false, 'Внешний запрос НЕ заблокирован')
+      add('offline', t('Офлайн-режим'), false, t('Внешний запрос НЕ заблокирован'))
     } catch {
-      add('offline', 'Офлайн-режим', true, 'Внешние адреса заблокированы на уровне приложения')
+      add('offline', t('Офлайн-режим'), true, t('Внешние адреса заблокированы на уровне приложения'))
     }
-  } else add('offline', 'Офлайн-режим', null, 'Выключен: разрешены запросы к выбранным провайдерам')
+  } else add('offline', t('Офлайн-режим'), null, t('Выключен: разрешены запросы к выбранным провайдерам'))
 
   add(
     'ocr',
-    'Локальный OCR',
+    t('Локальный OCR'),
     d.ocr.installed() ? true : null,
-    d.ocr.installed() ? 'Установлен (eng, rus, ukr)' : 'Не установлен — нужен только для моделей без vision'
+    d.ocr.installed() ? t('Установлен (eng, rus, ukr)') : t('Не установлен — нужен только для моделей без vision')
   )
 
   const integrity = (d.db.sql.prepare('PRAGMA quick_check').get() as Record<string, string>)?.quick_check
-  add('db', 'Локальная база', integrity === 'ok', integrity === 'ok' ? 'Целостность в порядке' : `Проблема: ${integrity}`)
+  add('db', t('Локальная база'), integrity === 'ok', integrity === 'ok' ? t('Целостность в порядке') : t('Проблема: {integrity}', { integrity }))
 
   return { at: Date.now(), checks }
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ScreenTask } from '@shared/types'
 import { api, km, type PickerInit } from '../lib/api'
-import { t } from '../lib/i18n'
+import { setLang, t } from '@shared/i18n'
 
 interface Rect {
   x: number
@@ -38,6 +38,7 @@ export function Picker() {
   }, [])
 
   if (!init) return <div className="pk-loading">…</div>
+  setLang(init.uiLang)
 
   const down = (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest('.pk-bar')) return
@@ -126,11 +127,11 @@ export function Picker() {
           </div>
           <div className="faint small" style={{ marginTop: 6 }}>
             {init.hasVision
-              ? 'Отправится только выделенная область, после нажатия кнопки.'
+              ? t('Отправится только выделенная область, после нажатия кнопки.')
               : init.ocr
-                ? 'Модель без vision: текст распознается локально (OCR) и уйдёт текстом.'
-                : 'Нет vision-модели и OCR — установите OCR в «Диагностике».'}
-            {blurMode && ' Обведите личные данные — они будут закрашены.'}
+                ? t('Модель без vision: текст распознается локально (OCR) и уйдёт текстом.')
+                : t('Нет vision-модели и OCR — установите OCR в «Диагностике».')}
+            {blurMode && t(' Обведите личные данные — они будут закрашены.')}
           </div>
         </div>
       )}

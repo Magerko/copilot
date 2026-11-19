@@ -1,3 +1,4 @@
+import { t, tk } from '@shared/i18n'
 import { createHash } from 'node:crypto'
 import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -21,21 +22,21 @@ export const MODELS: Record<string, ModelAsset> = {
     file: 'ggml-base.bin',
     sizeMb: 148,
     sha256: '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe',
-    label: 'Base — быстрая, для CPU'
+    label: tk('Base — быстрая, для CPU')
   },
   small: {
     name: 'small',
     file: 'ggml-small.bin',
     sizeMb: 488,
     sha256: '1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b',
-    label: 'Small — точнее, медленнее на CPU'
+    label: tk('Small — точнее, медленнее на CPU')
   },
   turbo: {
     name: 'turbo',
     file: 'ggml-large-v3-turbo-q5_0.bin',
     sizeMb: 574,
     sha256: '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2',
-    label: 'Large v3 Turbo — лучшая точность, нужна NVIDIA'
+    label: tk('Large v3 Turbo — лучшая точность, нужна NVIDIA')
   }
 }
 
@@ -87,13 +88,13 @@ export class AsrAssets {
 
   async downloadModel(name: string, onProgress: (p: Progress) => void, signal?: AbortSignal): Promise<void> {
     const m = MODELS[name]
-    if (!m) throw new Error(`Неизвестная модель ${name}`)
+    if (!m) throw new Error(t('Неизвестная модель {name}', { name }))
     const url = `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${m.file}`
     const tmp = this.modelPath(name) + '.part'
-    const sha = await this.download(url, tmp, m.label, onProgress, signal)
+    const sha = await this.download(url, tmp, t(m.label), onProgress, signal)
     if (sha !== m.sha256) {
       rmSync(tmp, { force: true })
-      throw new Error(`Контрольная сумма модели не совпала (${sha.slice(0, 12)}…) — файл удалён`)
+      throw new Error(t('Контрольная сумма модели не совпала ({v}…) — файл удалён', { v: sha.slice(0, 12) }))
     }
     renameSync(tmp, this.modelPath(name))
   }
@@ -104,7 +105,7 @@ export class AsrAssets {
     const sha = await this.download(b.url, zip, b.label, onProgress, signal)
     if (sha !== b.sha256) {
       rmSync(zip, { force: true })
-      throw new Error(`Контрольная сумма архива не совпала (${sha.slice(0, 12)}…) — файл удалён`)
+      throw new Error(t('Контрольная сумма архива не совпала ({v}…) — файл удалён', { v: sha.slice(0, 12) }))
     }
     const dir = join(this.root, backend)
     rmSync(dir, { recursive: true, force: true })
@@ -112,12 +113,12 @@ export class AsrAssets {
     // bsdtar ships with Windows 10 1803+ and reads zip; a Git/MSYS tar earlier in PATH does not.
     await run(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', zip, '-C', dir])
     rmSync(zip, { force: true })
-    if (!this.serverPath(backend)) throw new Error('В архиве нет whisper-server.exe')
+    if (!this.serverPath(backend)) throw new Error(t('В архиве нет whisper-server.exe'))
   }
 
   private async download(url: string, dest: string, name: string, onProgress: (p: Progress) => void, signal?: AbortSignal): Promise<string> {
     const res = await this.fetch(url, { signal, redirect: 'follow' })
-    if (!res.ok || !res.body) throw new Error(`Загрузка не удалась: HTTP ${res.status}`)
+    if (!res.ok || !res.body) throw new Error(t('Загрузка не удалась: HTTP {status}', { status: res.status }))
     const total = Number(res.headers.get('content-length') ?? 0)
     const hash = createHash('sha256')
     const out = createWriteStream(dest)
@@ -163,6 +164,6 @@ function run(cmd: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { windowsHide: true })
     p.on('error', reject)
-    p.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${cmd} завершился с кодом ${code}`))))
+    p.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(t('{cmd} завершился с кодом {code}', { cmd, code })))))
   })
 }

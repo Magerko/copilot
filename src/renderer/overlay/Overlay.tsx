@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AnswerEvent, AppSnapshot, ConvState, Settings } from '@shared/types'
 import { api, km } from '../lib/api'
 import { useSettingsFeed, useSnapshot } from '../lib/hooks'
-import { setLang, t } from '../lib/i18n'
+import { setLang, t, tk } from '@shared/i18n'
 import { pretty } from '../lib/keys'
 import { Markdown } from '../lib/md'
 
@@ -10,21 +10,21 @@ const COMPACT_MIN = 120
 const COMPACT_MAX = 440
 
 const STATE_LABEL: Partial<Record<ConvState, string>> = {
-  listening: 'Слушаю…',
-  partial_transcript: 'Слушаю…',
-  question_candidate: 'Возможный вопрос',
-  question_confirmed: 'Вопрос',
-  generating: 'Генерирую…',
-  paused: 'Пауза — захват остановлен',
-  stopped: 'Сессия не запущена',
-  idle: 'Сессия не запущена'
+  listening: tk('Слушаю…'),
+  partial_transcript: tk('Слушаю…'),
+  question_candidate: tk('Возможный вопрос'),
+  question_confirmed: tk('Вопрос'),
+  generating: tk('Генерирую…'),
+  paused: tk('Пауза — захват остановлен'),
+  stopped: tk('Сессия не запущена'),
+  idle: tk('Сессия не запущена')
 }
 
 function provenance(a: AnswerEvent | undefined): string {
   if (!a || !a.model) return ''
   const parts = [a.model]
-  if (a.firstTokenMs != null) parts.push(`${(a.firstTokenMs / 1000).toFixed(1)} с`)
-  if (a.status === 'done') parts.push(a.usageCostUsd == null ? t('Цена неизвестна') : a.usageCostUsd === 0 ? 'локально' : `$${a.usageCostUsd.toFixed(4)}`)
+  if (a.firstTokenMs != null) parts.push(t('{v} с', { v: (a.firstTokenMs / 1000).toFixed(1) }))
+  if (a.status === 'done') parts.push(a.usageCostUsd == null ? t('Цена неизвестна') : a.usageCostUsd === 0 ? t('локально') : `$${a.usageCostUsd.toFixed(4)}`)
   return parts.join(' · ')
 }
 
@@ -42,6 +42,8 @@ export function Overlay() {
   }, [])
   const snap = useSnapshot(init?.snap ?? null)
   const [settings] = useSettingsFeed(init?.settings ?? null)
+  // I set the language during render, not in an effect, so the very first frame is already in the right language.
+  if (settings) setLang(settings.uiLang)
   const [tab, setTab] = useState<'answer' | 'code' | 'questions'>('answer')
   const body = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
@@ -72,7 +74,6 @@ export function Overlay() {
 
   useEffect(() => {
     if (!settings) return
-    setLang(settings.uiLang)
     document.documentElement.dataset.theme = settings.overlay.theme
     document.documentElement.style.setProperty('--fs', String(settings.overlay.fontScale))
     document.documentElement.style.setProperty('--bg-alpha', String(settings.overlay.opacity))
@@ -105,7 +106,7 @@ export function Overlay() {
     <div className={`ov ${expanded ? 'expanded' : ''}`}>
       <header className="ov-head">
         <span className={`dot ${snap.listening ? (snap.state === 'generating' ? 'busy' : 'ok') : snap.sessionId ? 'warn' : ''}`} />
-        <span className="ov-state">{t(STATE_LABEL[snap.state] ?? (q ? 'Вопрос' : 'Слушаю…'))}</span>
+        <span className="ov-state">{t(STATE_LABEL[snap.state] ?? (q ? tk('Вопрос') : tk('Слушаю…')))}</span>
         {snap.status.protection.state === 'ok' && (
           <span className="ov-shield" title={snap.status.protection.label}>
             ◈
@@ -121,7 +122,7 @@ export function Overlay() {
         <button className="ov-btn" title={expanded ? t('Свернуть') : t('Развернуть')} onClick={() => void toggleExpand()}>
           {expanded ? '▭' : '⤢'}
         </button>
-        <button className="ov-btn" title="Скрыть" onClick={() => void api.overlay.toggle()}>
+        <button className="ov-btn" title={t('Скрыть')} onClick={() => void api.overlay.toggle()}>
           ×
         </button>
       </header>
@@ -144,9 +145,10 @@ export function Overlay() {
         <div ref={inner}>
           {snap.budgetBlocked && (
             <div className="ov-alert">
-              {snap.budgetBlocked}. Платные запросы остановлены.
+              {snap.budgetBlocked}
+              {t('. Платные запросы остановлены.')}
               <button className="ov-link" onClick={() => void api.approveBudget()}>
-                Продолжить сверх лимита
+                {t('Продолжить сверх лимита')}
               </button>
             </div>
           )}
@@ -171,7 +173,7 @@ export function Overlay() {
                 <div className="ov-q" title={q.text}>
                   {q.source === 'remote' ? '❝ ' : ''}
                   {q.text}
-                  {q.revision > 1 && <span className="ov-rev"> · уточнено</span>}
+                  {q.revision > 1 && <span className="ov-rev"> {t('· уточнено')}</span>}
                 </div>
               )}
               {!q && live && <div className="ov-q faint">{live}</div>}
@@ -209,7 +211,7 @@ export function Overlay() {
               {snap.notice && <div className="ov-note">{snap.notice}</div>}
               {!q && !live && !snap.candidates.length && snap.sessionId && (
                 <div className="faint ov-hint">
-                  Жду вопрос. <kbd>{pretty(settings.shortcuts.answerNow)}</kbd> — ответить сразу.
+                  {t('Жду вопрос.')} <kbd>{pretty(settings.shortcuts.answerNow)}</kbd> {t('— ответить сразу.')}
                 </div>
               )}
               {!snap.sessionId && <div className="faint ov-hint">{t('Сессия не запущена')}</div>}
@@ -219,20 +221,20 @@ export function Overlay() {
               codes.map((c, i) => (
                 <div key={i} className="ov-code">
                   <button className="ov-link" onClick={() => void api.copy(c)}>
-                    Копировать
+                    {t('Копировать')}
                   </button>
                   <pre>{c}</pre>
                 </div>
               ))
             ) : (
-              <div className="faint ov-hint">Код появится после «Подробнее» или снимка экрана с режимом «с кодом».</div>
+              <div className="faint ov-hint">{t('Код появится после «Подробнее» или снимка экрана с режимом «с кодом».')}</div>
             )
           ) : (
             <ul className="ov-recent">
               {snap.recentQuestions.map((r) => (
                 <li key={r.questionId}>{r.text}</li>
               ))}
-              {!snap.recentQuestions.length && <li className="faint">Пока пусто</li>}
+              {!snap.recentQuestions.length && <li className="faint">{t('Пока пусто')}</li>}
             </ul>
           )}
         </div>

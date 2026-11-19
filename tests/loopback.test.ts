@@ -2,6 +2,10 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { NativeLoopback } from '../src/main/audio/loopback'
+import { setLang } from '../src/shared/i18n'
+
+// The errors below are asserted in Russian, the language they were written in.
+setLang('ru')
 
 const helper = resolve('resources/bin/loopback.exe')
 describe.skipIf(process.platform !== 'win32' || !existsSync(helper))('Windows playback loopback', () => {

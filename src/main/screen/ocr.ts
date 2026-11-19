@@ -1,3 +1,4 @@
+import { t } from '@shared/i18n'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -34,15 +35,16 @@ export class Ocr {
       const p = join(this.dir, `${l}.traineddata`)
       if (existsSync(p)) continue
       const res = await this.fetch(`${TESSDATA}/${l}.traineddata`)
-      if (!res.ok) throw new Error(`OCR-данные ${l}: HTTP ${res.status}`)
+      if (!res.ok) throw new Error(t('OCR-данные {l}: HTTP {status}', { l, status: res.status }))
       const data = Buffer.from(await res.arrayBuffer())
-      if (createHash('sha256').update(data).digest('hex') !== SHA256[l]) throw new Error(`OCR-данные ${l}: контрольная сумма не совпала — файл не сохранён`)
+      if (createHash('sha256').update(data).digest('hex') !== SHA256[l])
+        throw new Error(t('OCR-данные {l}: контрольная сумма не совпала — файл не сохранён', { l }))
       writeFileSync(p, data)
     }
   }
 
   async recognize(png: Buffer): Promise<string> {
-    if (!this.installed()) throw new Error('OCR не установлен — скачайте языковые данные в «Диагностике»')
+    if (!this.installed()) throw new Error(t('OCR не установлен — скачайте языковые данные в «Диагностике»'))
     if (!this.worker) {
       const { createWorker } = await import('tesseract.js')
       this.worker = (await createWorker(LANGS.join('+'), 1, { langPath: this.dir, cachePath: this.dir, gzip: false })) as unknown as Worker

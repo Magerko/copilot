@@ -1,3 +1,4 @@
+import { t } from '@shared/i18n'
 import type { EndOfSpeech, Source } from '@shared/types'
 import { api, km } from './api'
 
@@ -177,9 +178,9 @@ export class CaptureController {
     this.active = true
     this.restarts = { user: 0, remote: 0 }
     if (opts.captureMic) await this.open('user')
-    else km.sendAudioStatus({ source: 'user', state: 'off', label: 'выключен в настройках' })
+    else km.sendAudioStatus({ source: 'user', state: 'off', label: t('выключен в настройках') })
     if (opts.captureSystem) await this.open('remote')
-    else km.sendAudioStatus({ source: 'remote', state: 'off', label: 'выключен в настройках' })
+    else km.sendAudioStatus({ source: 'remote', state: 'off', label: t('выключен в настройках') })
     if (this.opts === opts) navigator.mediaDevices.addEventListener('devicechange', this.onDeviceChange)
   }
 
@@ -187,8 +188,8 @@ export class CaptureController {
     const o = this.opts
     await this.stop()
     this.opts = o
-    km.sendAudioStatus({ source: 'user', state: 'off', label: 'пауза' })
-    km.sendAudioStatus({ source: 'remote', state: 'off', label: 'пауза' })
+    km.sendAudioStatus({ source: 'user', state: 'off', label: t('пауза') })
+    km.sendAudioStatus({ source: 'remote', state: 'off', label: t('пауза') })
   }
 
   async resume(): Promise<void> {
@@ -209,7 +210,16 @@ export class CaptureController {
     const version = this.captureVersion
     try {
       const send = (u: Utterance, final: boolean) =>
-        km.sendAudio({ sessionId: o.sessionId, utteranceId: u.id, source, pcm: u.pcm.buffer, startAt: u.startAt, endAt: Date.now(), final, clipped: !!u.clipped })
+        km.sendAudio({
+          sessionId: o.sessionId,
+          utteranceId: u.id,
+          source,
+          pcm: u.pcm.buffer,
+          startAt: u.startAt,
+          endAt: Date.now(),
+          final,
+          clipped: !!u.clipped
+        })
       const vad = new Vad(
         (u) => send(u, false),
         (u) => send(u, true),
@@ -238,7 +248,10 @@ export class CaptureController {
       km.sendAudioStatus({
         source,
         state: 'error',
-        label: source === 'user' ? `микрофон недоступен: ${msg}. Выберите другое устройство в настройках` : `звук собеседника недоступен: ${msg}`
+        label:
+          source === 'user'
+            ? t('микрофон недоступен: {msg}. Выберите другое устройство в настройках', { msg })
+            : t('звук собеседника недоступен: {msg}', { msg })
       })
     }
   }
@@ -260,7 +273,7 @@ export class CaptureController {
     this.reopening.add(source)
     try {
       await this.close(source, true)
-      km.sendAudioStatus({ source, state: 'warn', label: `${why} — переподключаюсь…` })
+      km.sendAudioStatus({ source, state: 'warn', label: t('{why} — переподключаюсь…', { why }) })
       await new Promise((r) => setTimeout(r, 500))
       if (version === this.captureVersion) await this.open(source)
     } finally {
@@ -276,7 +289,7 @@ export class CaptureController {
     const mic = this.channels.user
     if (mic) {
       const gone = !devices.some((d) => d.kind === 'audioinput' && d.deviceId === mic.deviceId)
-      if (gone || !this.opts.micDeviceId) await this.reopen('user', 'смена микрофона')
+      if (gone || !this.opts.micDeviceId) await this.reopen('user', t('смена микрофона'))
     }
     if (!this.opts || version !== this.captureVersion) return
     const systemDeviceId = this.opts.systemDeviceId
@@ -284,10 +297,10 @@ export class CaptureController {
       const outputs = await api.systemAudio.devices()
       if (!this.opts || version !== this.captureVersion) return
       const present = outputs.some((d) => d.id === systemDeviceId)
-      if (present !== !!this.channels.remote) await this.reopen('remote', present ? 'устройство подключено' : 'устройство отключено')
+      if (present !== !!this.channels.remote) await this.reopen('remote', present ? t('устройство подключено') : t('устройство отключено'))
     } else if (this.channels.remote) {
       const sig = outputSignature(devices)
-      if (this.outputSig !== null && sig !== this.outputSig) await this.reopen('remote', 'смена устройства вывода')
+      if (this.outputSig !== null && sig !== this.outputSig) await this.reopen('remote', t('смена устройства вывода'))
       this.outputSig = sig
     }
   }
@@ -348,17 +361,17 @@ async function openAudio(
       video.stop()
       stream.removeTrack(video)
     }
-    if (!stream.getAudioTracks().length) throw new Error('система не отдала аудиодорожку')
+    if (!stream.getAudioTracks().length) throw new Error(t('система не отдала аудиодорожку'))
     ctx = new AudioContext({ sampleRate: RATE, latencyHint: 'interactive' })
     if (!workletUrl) workletUrl = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }))
     await ctx.audioWorklet.addModule(workletUrl)
     const node = new AudioWorkletNode(ctx, 'km-pcm')
     ctx.createMediaStreamSource(stream).connect(node)
     node.port.onmessage = (e: MessageEvent<Float32Array>) => onFrame(e.data)
-    for (const track of stream.getAudioTracks()) track.addEventListener('ended', () => onEnded('устройство отключено'))
+    for (const track of stream.getAudioTracks()) track.addEventListener('ended', () => onEnded(t('устройство отключено')))
     return {
       deviceId: stream.getAudioTracks()[0]?.getSettings().deviceId ?? null,
-      label: source === 'remote' ? 'звук вывода по умолчанию (loopback)' : stream.getAudioTracks()[0]?.label || 'микрофон',
+      label: source === 'remote' ? t('звук вывода по умолчанию (loopback)') : stream.getAudioTracks()[0]?.label || t('микрофон'),
       stop: async () => {
         node.port.onmessage = null
         for (const track of stream.getTracks()) track.stop()

@@ -1,3 +1,4 @@
+import { locale, t, tk } from '@shared/i18n'
 import type {
   AnswerEvent,
   AnswerKind,
@@ -54,9 +55,9 @@ interface Inflight {
   release: () => void
 }
 
-const CLOUD_DENIED = 'Отправка в облако не разрешена — включите её в «Приватность» или выберите локальную модель'
+const CLOUD_DENIED = tk('Отправка в облако не разрешена — включите её в «Приватность» или выберите локальную модель')
 
-const OFF: ComponentStatus = { state: 'off', label: 'выкл.' }
+const off = (): ComponentStatus => ({ state: 'off', label: t('выкл.') })
 
 export function emptySnapshot(): AppSnapshot {
   return {
@@ -69,7 +70,16 @@ export function emptySnapshot(): AppSnapshot {
     recentQuestions: [],
     partial: {},
     segments: [],
-    status: { mic: OFF, system: OFF, asr: OFF, llm: OFF, vision: OFF, overlay: OFF, protection: OFF, network: { state: 'ok', label: 'онлайн' } },
+    status: {
+      mic: off(),
+      system: off(),
+      asr: off(),
+      llm: off(),
+      vision: off(),
+      overlay: off(),
+      protection: off(),
+      network: { state: 'ok', label: t('онлайн') }
+    },
     cost: { usd: 0, unknownPriced: 0, requests: 0 },
     budgetBlocked: null,
     levels: { user: 0, remote: 0 },
@@ -111,7 +121,7 @@ export class SessionManager {
     this.reloadKnowledge()
     this.d.budget.resetSession()
     if (this.persist) {
-      const title = `${new Date(this.startedAt).toLocaleString('ru-RU')} · ${this.d.profile().name}`
+      const title = `${new Date(this.startedAt).toLocaleString(locale())} · ${this.d.profile().name}`
       this.d.db.startSession(id, this.d.profile().id, opts.mode, title)
     }
     Object.assign(this.snap, {
@@ -142,7 +152,7 @@ export class SessionManager {
       this.finals = recent.map((f) => ({ ...f, sessionId: id, startMs: f.startMs + shift, endMs: f.endMs + shift }))
       this.snap.segments = this.finals.slice(-40)
     }
-    this.snap.notice = 'Продолжена прошлая сессия — контекст восстановлен.'
+    this.snap.notice = t('Продолжена прошлая сессия — контекст восстановлен.')
     this.d.emit()
     return id
   }
@@ -153,8 +163,8 @@ export class SessionManager {
     if (this.persist) this.d.db.endSession(this.snap.sessionId)
     Object.assign(this.snap, { sessionId: null, state: 'stopped', listening: false, partial: {}, candidates: [] })
     // Capture statuses come from the renderer only while it captures; after stop nothing else would reset them, so I do it here.
-    this.snap.status.mic = OFF
-    this.snap.status.system = OFF
+    this.snap.status.mic = off()
+    this.snap.status.system = off()
     this.snap.levels = { user: 0, remote: 0 }
     this.coord = null
     this.startedAt = 0
@@ -270,8 +280,8 @@ export class SessionManager {
 
   async screen(image: ChatImage | null, ocrText: string | null, task: ScreenTask, withCode: boolean, codeLang: string): Promise<void> {
     if (!this.coord) this.start({ mode: 'practice' })
-    const labels: Record<ScreenTask, string> = { explain: 'Объясни условие', approach: 'Предложи подход', review: 'Разбери код' }
-    const decision = this.coord!.manual('manual', `[Экран] ${labels[task]}`)
+    const labels: Record<ScreenTask, string> = { explain: t('Объясни условие'), approach: t('Предложи подход'), review: t('Разбери код') }
+    const decision = this.coord!.manual('manual', t('[Экран] {v}', { v: labels[task] }))
     if (decision.type !== 'new') return
     this.applyQuestion(decision.question)
     this.syncQuestions()
@@ -302,7 +312,7 @@ export class SessionManager {
         this.d.log('duplicate_suppressed', { of: dec.of })
         break
       case 'ignore':
-        if (via === 'manual') this.snap.notice = dec.reason === 'nothing_to_answer' ? 'Пока нечего отвечать — вопрос не распознан' : null
+        if (via === 'manual') this.snap.notice = dec.reason === 'nothing_to_answer' ? t('Пока нечего отвечать — вопрос не распознан') : null
         if (this.snap.state === 'partial_transcript') this.snap.state = this.snap.activeQuestion ? 'answer_ready' : 'listening'
         break
     }
@@ -400,7 +410,10 @@ export class SessionManager {
         {
           ...base,
           status: 'error',
-          error: appError('unsupported', role === 'vision' ? 'Модель для изображений не выбрана' : 'Не выбрана модель для ответов — откройте «Провайдеры»')
+          error: appError(
+            'unsupported',
+            role === 'vision' ? t('Модель для изображений не выбрана') : t('Не выбрана модель для ответов — откройте «Провайдеры»')
+          )
         },
         publish
       )
@@ -411,12 +424,12 @@ export class SessionManager {
     const profile = this.d.profile()
     const s = this.d.settings()
     if (!initial.isLocal && s.offline) {
-      this.finish({ ...base, status: 'blocked', error: appError('offline_blocked', 'Офлайн-режим: эта модель работает в облаке') }, publish)
+      this.finish({ ...base, status: 'blocked', error: appError('offline_blocked', t('Офлайн-режим: эта модель работает в облаке')) }, publish)
       onFirstToken?.()
       return
     }
     if (!initial.isLocal && !s.consent.cloud) {
-      this.finish({ ...base, status: 'blocked', error: appError('unsupported', CLOUD_DENIED) }, publish)
+      this.finish({ ...base, status: 'blocked', error: appError('unsupported', t(CLOUD_DENIED)) }, publish)
       onFirstToken?.()
       return
     }
@@ -452,7 +465,7 @@ export class SessionManager {
             provider: target.cfg.id,
             model: target.model,
             status: 'blocked',
-            error: appError(money ? 'budget_blocked' : 'rate_limit', money ? gate.reason : 'Лимит запросов приложения — подождите или увеличьте лимит')
+            error: appError(money ? 'budget_blocked' : 'rate_limit', money ? gate.reason : t('Лимит запросов приложения — подождите или увеличьте лимит'))
           },
           publish
         )
@@ -512,7 +525,11 @@ export class SessionManager {
         this.d.outcome?.(target.cfg.id, target.model, false)
         this.d.log('answer_error', { provider: target.cfg.id, model: target.model, code: err.code, status: err.status, detail: err.detail })
         if (fb) {
-          this.snap.notice = `${target.cfg.label}: ${err.message}. Переключено на ${fb.cfg.label} — вы разрешили его как запасной.`
+          this.snap.notice = t('{label}: {message}. Переключено на {label2} — вы разрешили его как запасной.', {
+            label: target.cfg.label,
+            message: err.message,
+            label2: fb.cfg.label
+          })
           target = fb
           fellBack = true
           continue

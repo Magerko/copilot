@@ -1,3 +1,4 @@
+import { t } from '@shared/i18n'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { registerSecret, unregisterSecret } from './redact'
 
@@ -50,7 +51,7 @@ export class SecretStore {
   }
 
   set(id: string, value: string): void {
-    if (!this.cipher.available()) throw new Error('Системное шифрование (DPAPI) недоступно — ключ не сохранён')
+    if (!this.cipher.available()) throw new Error(t('Системное шифрование (DPAPI) недоступно — ключ не сохранён'))
     const old = this.get(id)
     if (old) unregisterSecret(old)
     this.blobs[id] = this.cipher.encrypt(value).toString('base64')

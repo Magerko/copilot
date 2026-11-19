@@ -1,3 +1,4 @@
+import { t } from '@shared/i18n'
 import type { AppError, ChatRequest } from '@shared/types'
 import type { ProviderAdapter } from './adapter'
 import { appError, isRetryable, toAppError, ProviderError } from './errors'
@@ -82,8 +83,13 @@ export async function runStream(adapter: ProviderAdapter, req: ChatRequest, sign
     } catch (e) {
       clearTimeout(timer)
       if (signal.aborted) throw new ProviderError(appError('cancelled'))
-      const err = timedOut ? appError('timeout', firstTokenMs === null ? `нет ответа за ${opts.timeoutMs} мс` : `ответ замер на ${idleMs} мс`) : toAppError(e)
-      if (firstTokenMs !== null) throw new ProviderError({ ...err, detail: `оборвано после начала ответа: ${err.detail ?? ''}` })
+      const err = timedOut
+        ? appError(
+            'timeout',
+            firstTokenMs === null ? t('нет ответа за {timeoutMs} мс', { timeoutMs: opts.timeoutMs }) : t('ответ замер на {idleMs} мс', { idleMs })
+          )
+        : toAppError(e)
+      if (firstTokenMs !== null) throw new ProviderError({ ...err, detail: t('оборвано после начала ответа: {v}', { v: err.detail ?? '' }) })
       lastErr = err
       if (!isRetryable(err) || attempt === retries) throw new ProviderError(err)
       await sleep(Math.min(5000, err.retryAfterMs ?? (opts.baseDelayMs ?? 600) * 2 ** attempt))

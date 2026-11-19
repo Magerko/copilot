@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { setLang } from '../src/shared/i18n'
 import { applyVocabulary, diagnoseWhisperFailure, isHallucination, stripTags } from '../src/main/asr/whisper'
+
+// The hints below are asserted in Russian, the language they were written in.
+setLang('ru')
 
 const VOCAB = ['PostgreSQL', 'FastAPI', 'Kubernetes', 'Docker', 'React', 'TypeScript']
 

@@ -1,3 +1,4 @@
+import { t, tk } from '@shared/i18n'
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -39,11 +40,16 @@ export interface PreflightDeps {
 }
 
 const MSG = {
-  vcredist:
-    'Не найден Microsoft Visual C++ Redistributable 2015–2022 (x64): без него whisper-server не запустится. Установите его с сайта Microsoft (vc_redist.x64.exe) и повторите.',
-  avx: 'Процессор не поддерживает AVX: сборки whisper.cpp для Windows на нём, скорее всего, не запустятся. Распознавание речи на этом компьютере недоступно — вопросы можно вводить текстом.',
-  port: 'Не удалось открыть локальный порт на 127.0.0.1: распознавание работает как локальный сервер. Проверьте, не блокирует ли антивирус или файрвол локальные подключения.',
-  server: 'Пробный запуск whisper-server не удался'
+  vcredist: tk(
+    'Не найден Microsoft Visual C++ Redistributable 2015–2022 (x64): без него whisper-server не запустится. Установите его с сайта Microsoft (vc_redist.x64.exe) и повторите.'
+  ),
+  avx: tk(
+    'Процессор не поддерживает AVX: сборки whisper.cpp для Windows на нём, скорее всего, не запустятся. Распознавание речи на этом компьютере недоступно — вопросы можно вводить текстом.'
+  ),
+  port: tk(
+    'Не удалось открыть локальный порт на 127.0.0.1: распознавание работает как локальный сервер. Проверьте, не блокирует ли антивирус или файрвол локальные подключения.'
+  ),
+  server: tk('Пробный запуск whisper-server не удался')
 }
 
 export async function checkEnvironment(d: PreflightDeps): Promise<{ facts: EnvFacts; issues: PreflightIssue[] }> {
@@ -54,20 +60,20 @@ export async function checkEnvironment(d: PreflightDeps): Promise<{ facts: EnvFa
     facts.missingDlls = VC_DLLS.filter((f) => !d.exists(join(d.system32, f)))
     facts.vcRuntime = facts.missingDlls.length ? 'fail' : 'ok'
     // Until the release archive is unpacked I cannot tell whether it ships these files itself, so this is not fatal yet.
-    if (facts.missingDlls.length) issues.push({ id: 'vcredist', fatal: false, message: MSG.vcredist })
+    if (facts.missingDlls.length) issues.push({ id: 'vcredist', fatal: false, message: t(MSG.vcredist) })
     // The AVX feature flags exist only since Windows 10 2004 (build 19041); older builds answer "no" for every CPU.
     if ((facts.windowsBuild ?? 0) >= 19041) {
       const f = await d.cpuFeatures().catch(() => null)
       if (f) {
         facts.avx = f[0] ? 'ok' : 'fail'
         facts.avx2 = f[1] ? 'ok' : 'fail'
-        if (!f[0]) issues.push({ id: 'avx', fatal: true, message: MSG.avx })
+        if (!f[0]) issues.push({ id: 'avx', fatal: true, message: t(MSG.avx) })
       }
     }
   }
   const bind = await d.canBindLoopback().catch(() => false)
   facts.loopbackPort = bind ? 'ok' : 'fail'
-  if (!bind) issues.push({ id: 'port', fatal: true, message: MSG.port })
+  if (!bind) issues.push({ id: 'port', fatal: true, message: t(MSG.port) })
   return { facts, issues }
 }
 
@@ -82,8 +88,9 @@ export async function checkServer(d: PreflightDeps, serverPath: string): Promise
     run = { code: null, output: [e instanceof Error ? e.message : String(e)] }
   }
   const hint = run.code === 0 ? null : diagnoseWhisperFailure(run.code, run.output)
-  if (missing.length && (run.code !== 0 || /redistributable/i.test(hint ?? ''))) issues.push({ id: 'vcredist', fatal: true, message: MSG.vcredist })
-  else if (run.code !== 0 && hint) issues.push({ id: 'server', fatal: true, message: `${MSG.server}: ${hint}` })
+  if (missing.length && (run.code !== 0 || hint === diagnoseWhisperFailure(0xc0000135, [])))
+    issues.push({ id: 'vcredist', fatal: true, message: t(MSG.vcredist) })
+  else if (run.code !== 0 && hint) issues.push({ id: 'server', fatal: true, message: `${t(MSG.server)}: ${hint}` })
   return issues
 }
 
@@ -101,7 +108,7 @@ const POWERSHELL = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'Wi
 // IsProcessorFeaturePresent through PowerShell's Add-Type: no native addon to ship, and a locked-down PowerShell just means "unknown".
 const CPU_SCRIPT =
   "$ProgressPreference = 'SilentlyContinue'; " +
-  "$t = Add-Type -MemberDefinition '[DllImport(\"kernel32.dll\")] public static extern bool IsProcessorFeaturePresent(uint f);' -Name Cpu -Namespace CopilotProbe -PassThru; " +
+  '$t = Add-Type -MemberDefinition \'[DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(uint f);\' -Name Cpu -Namespace CopilotProbe -PassThru; ' +
   '[int]$t::IsProcessorFeaturePresent(39); [int]$t::IsProcessorFeaturePresent(40)'
 
 function cpuFeatures(): Promise<[boolean, boolean] | null> {

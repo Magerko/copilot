@@ -1,3 +1,4 @@
+import { t } from '@shared/i18n'
 import Anthropic from '@anthropic-ai/sdk'
 import type { ChatRequest, ModelInfo, StreamChunk } from '@shared/types'
 import type { AdapterDeps, ProviderAdapter } from './adapter'
@@ -69,7 +70,7 @@ export class AnthropicAdapter implements ProviderAdapter {
         else if (ev.type === 'message_delta') {
           output = ev.usage?.output_tokens ?? output
           if (ev.delta.stop_reason === 'refusal') {
-            throw new ProviderError(appError('unsupported', 'Модель отказалась отвечать (refusal)'))
+            throw new ProviderError(appError('unsupported', t('Модель отказалась отвечать (refusal)')))
           }
         }
       }

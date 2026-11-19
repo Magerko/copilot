@@ -9,7 +9,8 @@ export interface SystemAudioMessage {
   error?: string
 }
 export type Lang = 'ru' | 'uk' | 'en'
-export type UiLang = Lang
+// The interface language; speech recognition and answers stay limited to Lang.
+export type UiLang = Lang | 'zh'
 
 export interface TranscriptSegment {
   sessionId: string

@@ -1,32 +1,33 @@
+import { t, tk } from '@shared/i18n'
 import { useState } from 'react'
 import type { AppSnapshot, AsrStatus, DiagReport, ShortcutAction } from '@shared/types'
 import { api } from '../../lib/api'
 import { useAsync } from '../../lib/hooks'
 import { pretty, toAccelerator } from '../../lib/keys'
 import type { Ctx } from '../App'
-import { ErrorText, fmtDate, ReportActions, Section, Toggle } from '../ui'
+import { ErrorText, fmtDate, ReportActions, Section, Toggle, UiLangSelect } from '../ui'
 import { AudioTab } from './AudioTab'
 import { ProvidersTab } from './Providers'
 
 const TABS = [
-  ['providers', 'Провайдеры'],
-  ['audio', 'Речь и звук'],
-  ['overlay', 'Подсказки'],
-  ['shortcuts', 'Горячие клавиши'],
-  ['privacy', 'Приватность'],
-  ['usage', 'Расходы'],
-  ['diagnostics', 'Диагностика']
+  ['providers', tk('Провайдеры')],
+  ['audio', tk('Речь и звук')],
+  ['overlay', tk('Подсказки')],
+  ['shortcuts', tk('Горячие клавиши')],
+  ['privacy', tk('Приватность')],
+  ['usage', tk('Расходы')],
+  ['diagnostics', tk('Диагностика')]
 ] as const
 
 export function SettingsPage({ ctx, snap, asr, tab }: { ctx: Ctx; snap: AppSnapshot; asr: AsrStatus | null; tab?: string }) {
   const [cur, setCur] = useState<string>(tab ?? 'providers')
   return (
     <div className="page col" style={{ gap: 16 }}>
-      <h1>Настройки</h1>
+      <h1>{t('Настройки')}</h1>
       <nav className="tabs">
         {TABS.map(([id, label]) => (
           <button key={id} className={cur === id ? 'on' : ''} onClick={() => setCur(id)}>
-            {label}
+            {t(label)}
           </button>
         ))}
       </nav>
@@ -46,16 +47,16 @@ function OverlayTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
   return (
     <div className="col" style={{ gap: 16 }}>
       <Section
-        title="Окно подсказок"
+        title={t('Окно подсказок')}
         aside={
           <button className="btn sm" onClick={() => void api.overlay.toggle()}>
-            Показать / скрыть
+            {t('Показать / скрыть')}
           </button>
         }
       >
         <div className="grid2">
           <label className="field">
-            <span>Непрозрачность фона: {Math.round(o.opacity * 100)}%</span>
+            <span>{t('Непрозрачность фона: {v}%', { v: Math.round(o.opacity * 100) })}</span>
             <input
               type="range"
               min={0.15}
@@ -64,10 +65,10 @@ function OverlayTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
               value={o.opacity}
               onChange={(e) => void ctx.patch({ overlay: { opacity: Number(e.target.value) } })}
             />
-            <span className="small faint">Фон окна подсказок просвечивает, текст остаётся чётким. 100% — непрозрачный.</span>
+            <span className="small faint">{t('Фон окна подсказок просвечивает, текст остаётся чётким. 100% — непрозрачный.')}</span>
           </label>
           <label className="field">
-            <span>Размер шрифта: {Math.round(o.fontScale * 100)}%</span>
+            <span>{t('Размер шрифта: {v}%', { v: Math.round(o.fontScale * 100) })}</span>
             <input
               type="range"
               min={0.8}
@@ -78,77 +79,80 @@ function OverlayTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
             />
           </label>
           <label className="field">
-            <span>Тема</span>
+            <span>{t('Тема')}</span>
             <select className="input" value={o.theme} onChange={(e) => void ctx.patch({ overlay: { theme: e.target.value as 'dark' | 'light' } })}>
-              <option value="dark">Тёмная</option>
-              <option value="light">Светлая</option>
+              <option value="dark">{t('Тёмная')}</option>
+              <option value="light">{t('Светлая')}</option>
             </select>
           </label>
           <label className="field">
-            <span>Язык интерфейса</span>
-            <select className="input" value={ctx.settings.uiLang} onChange={(e) => void ctx.patch({ uiLang: e.target.value as 'ru' })}>
-              <option value="ru">Русский</option>
-              <option value="uk">Українська</option>
-              <option value="en">English</option>
-            </select>
+            <span>{t('Язык интерфейса')}</span>
+            <UiLangSelect value={ctx.settings.uiLang} onChange={(l) => void ctx.patch({ uiLang: l })} />
           </label>
         </div>
-        <Toggle on={o.pinned} onChange={(v) => void ctx.patch({ overlay: { pinned: v } })} label="Поверх всех окон" />
+        <Toggle on={o.pinned} onChange={(v) => void ctx.patch({ overlay: { pinned: v } })} label={t('Поверх всех окон')} />
         <Toggle
           on={ctx.settings.autoAnswer}
           onChange={(v) => void ctx.patch({ autoAnswer: v })}
-          label="Отвечать автоматически на распознанный вопрос"
-          hint="Выключено — ответ по кнопке/горячей клавише: дешевле и предсказуемее. Сомнительные реплики всегда показываются как «Возможный вопрос» без генерации."
+          label={t('Отвечать автоматически на распознанный вопрос')}
+          hint={t(
+            'Выключено — ответ по кнопке/горячей клавише: дешевле и предсказуемее. Сомнительные реплики всегда показываются как «Возможный вопрос» без генерации.'
+          )}
         />
         <div className="small muted">
-          Окно перетаскивается за верхнюю полосу и меняет размер за края. Положение и монитор запоминаются. Окно никогда не забирает фокус клавиатуры.
+          {t('Окно перетаскивается за верхнюю полосу и меняет размер за края. Положение и монитор запоминаются. Окно никогда не забирает фокус клавиатуры.')}
         </div>
       </Section>
 
-      <Section title="Защита от демонстрации экрана">
+      <Section title={t('Защита от демонстрации экрана')}>
         <Toggle
           on={o.protect}
           onChange={(v) => void ctx.patch({ overlay: { protect: v } })}
-          label="Скрывать окно подсказок из захвата экрана"
-          hint={`Статус: ${snap.status.protection.label}`}
+          label={t('Скрывать окно подсказок из захвата экрана')}
+          hint={t('Статус: {label}', { label: snap.status.protection.label })}
         />
         <div className="banner small">
-          Это системный флаг Windows (SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE). Он <b>не гарантирует</b> невидимость: разные программы захватывают
-          экран по-разному, и мы не обходим средства контроля. Режим тренировки работает полноценно без него.
+          {t('Это системный флаг Windows (SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE). Он')} <b>{t('не гарантирует')}</b>{' '}
+          {t('невидимость: разные программы захватывают экран по-разному, и мы не обходим средства контроля. Режим тренировки работает полноценно без него.')}
         </div>
         <div className="col small">
-          <b>Как проверить у себя (2 минуты):</b>
+          <b>{t('Как проверить у себя (2 минуты):')}</b>
           <ol style={{ margin: 0, paddingLeft: 18 }}>
-            <li>Откройте подсказки (оверлей) поверх окна.</li>
-            <li>Начните демонстрацию экрана в Zoom/Meet/Teams или OBS.</li>
-            <li>Посмотрите на результат со второго устройства/второго аккаунта или в окне предпросмотра OBS.</li>
-            <li>Оверлей не виден — защита работает для этого способа захвата. Виден — не полагайтесь на неё.</li>
+            <li>{t('Откройте подсказки (оверлей) поверх окна.')}</li>
+            <li>{t('Начните демонстрацию экрана в Zoom/Meet/Teams или OBS.')}</li>
+            <li>{t('Посмотрите на результат со второго устройства/второго аккаунта или в окне предпросмотра OBS.')}</li>
+            <li>{t('Оверлей не виден — защита работает для этого способа захвата. Виден — не полагайтесь на неё.')}</li>
           </ol>
           <div className="faint">
-            Проверено автоматически: захват экрана Chromium (Electron desktopCapturer) — окно исключается. Не проверено: Zoom, Teams, Meet, OBS Game/Window
-            Capture, RDP — проверьте сами по шагам выше.
+            {t(
+              'Проверено автоматически: захват экрана Chromium (Electron desktopCapturer) — окно исключается. Не проверено: Zoom, Teams, Meet, OBS Game/Window Capture, RDP — проверьте сами по шагам выше.'
+            )}
           </div>
         </div>
         <Toggle
           on={ctx.settings.window.protectFromCapture}
           onChange={(v) => void ctx.patch({ window: { protectFromCapture: v } })}
-          label="Скрывать из захвата и главное окно, и выбор области"
-          hint="Тот же флаг Windows. Если на звонке попросят показать экран, окна Copilot не попадут в поток — но вы их видите. Не гарантия: зависит от программы захвата."
+          label={t('Скрывать из захвата и главное окно, и выбор области')}
+          hint={t(
+            'Тот же флаг Windows. Если на звонке попросят показать экран, окна Copilot не попадут в поток — но вы их видите. Не гарантия: зависит от программы захвата.'
+          )}
         />
       </Section>
 
-      <Section title="Окно и трей">
+      <Section title={t('Окно и трей')}>
         <Toggle
           on={ctx.settings.window.minimizeToTray}
           onChange={(v) => void ctx.patch({ window: { minimizeToTray: v } })}
-          label="Сворачивать в трей при закрытии и сворачивании"
-          hint="Окно прячется в значок рядом с часами, приложение и сессия продолжают работать. Полный выход — через меню значка в трее."
+          label={t('Сворачивать в трей при закрытии и сворачивании')}
+          hint={t('Окно прячется в значок рядом с часами, приложение и сессия продолжают работать. Полный выход — через меню значка в трее.')}
         />
         <Toggle
           on={ctx.settings.window.panicQuits}
           onChange={(v) => void ctx.patch({ window: { panicQuits: v } })}
-          label="Аварийная остановка полностью закрывает приложение"
-          hint="По умолчанию аварийная остановка только глушит захват и прячет подсказки, а приложение остаётся в трее. С этой опцией — приложение полностью завершается (процесса не остаётся)."
+          label={t('Аварийная остановка полностью закрывает приложение')}
+          hint={t(
+            'По умолчанию аварийная остановка только глушит захват и прячет подсказки, а приложение остаётся в трее. С этой опцией — приложение полностью завершается (процесса не остаётся).'
+          )}
         />
       </Section>
     </div>
@@ -156,14 +160,14 @@ function OverlayTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
 }
 
 const SHORTCUT_LABEL: Record<ShortcutAction, string> = {
-  toggleOverlay: 'Показать / скрыть подсказки',
-  toggleListen: 'Пауза / продолжить (или начать сессию)',
-  answerNow: 'Ответить сейчас',
-  snapRegion: 'Снимок области экрана',
-  scrollUp: 'Прокрутить подсказки вверх',
-  scrollDown: 'Прокрутить подсказки вниз',
-  expand: 'Развернуть / подробный ответ',
-  panic: 'Аварийная остановка всего'
+  toggleOverlay: tk('Показать / скрыть подсказки'),
+  toggleListen: tk('Пауза / продолжить (или начать сессию)'),
+  answerNow: tk('Ответить сейчас'),
+  snapRegion: tk('Снимок области экрана'),
+  scrollUp: tk('Прокрутить подсказки вверх'),
+  scrollDown: tk('Прокрутить подсказки вниз'),
+  expand: tk('Развернуть / подробный ответ'),
+  panic: tk('Аварийная остановка всего')
 }
 
 function ShortcutsTab({ ctx }: { ctx: Ctx }) {
@@ -171,22 +175,22 @@ function ShortcutsTab({ ctx }: { ctx: Ctx }) {
   const [diag] = useAsync(() => api.diagnostics(), [ctx.settings.shortcuts])
   const conflicts = diag?.checks.find((c) => c.id === 'shortcuts')
   return (
-    <Section title="Глобальные горячие клавиши">
+    <Section title={t('Глобальные горячие клавиши')}>
       <div className="small muted">
-        Работают из любой программы (IDE, Zoom, OBS) и не перехватывают остальной ввод. Нажмите «Изменить», затем сочетание с Ctrl/Alt/Shift.
+        {t('Работают из любой программы (IDE, Zoom, OBS) и не перехватывают остальной ввод. Нажмите «Изменить», затем сочетание с Ctrl/Alt/Shift.')}
       </div>
       {conflicts && <div className={`banner small ${conflicts.ok ? 'ok' : 'warn'}`}>{conflicts.detail}</div>}
       <div className="col" style={{ gap: 6 }}>
         {(Object.keys(SHORTCUT_LABEL) as ShortcutAction[]).map((a) => (
           <div key={a} className="row">
-            <span className="grow">{SHORTCUT_LABEL[a]}</span>
+            <span className="grow">{t(SHORTCUT_LABEL[a])}</span>
             {rec === a ? (
               <input
                 className="input"
                 style={{ width: 220 }}
                 autoFocus
                 readOnly
-                placeholder="Нажмите сочетание…"
+                placeholder={t('Нажмите сочетание…')}
                 onBlur={() => setRec(null)}
                 onKeyDown={(e) => {
                   e.preventDefault()
@@ -202,7 +206,7 @@ function ShortcutsTab({ ctx }: { ctx: Ctx }) {
               <kbd style={{ minWidth: 160, textAlign: 'center' }}>{pretty(ctx.settings.shortcuts[a])}</kbd>
             )}
             <button className="btn sm" onClick={() => setRec(a)}>
-              Изменить
+              {t('Изменить')}
             </button>
           </div>
         ))}
@@ -217,55 +221,56 @@ function PrivacyTab({ ctx }: { ctx: Ctx }) {
   const [msg, setMsg] = useState<string | null>(null)
   return (
     <div className="col" style={{ gap: 16 }}>
-      <Section title="Разрешения">
-        <Toggle on={c.mic} onChange={(v) => set('mic', v)} label="Захват микрофона" />
-        <Toggle on={c.system} onChange={(v) => set('system', v)} label="Захват системного звука (голос собеседника)" />
+      <Section title={t('Разрешения')}>
+        <Toggle on={c.mic} onChange={(v) => set('mic', v)} label={t('Захват микрофона')} />
+        <Toggle on={c.system} onChange={(v) => set('system', v)} label={t('Захват системного звука (голос собеседника)')} />
         <Toggle
           on={c.screen}
           onChange={(v) => set('screen', v)}
-          label="Снимки экрана по моей команде"
-          hint="Никогда не делаются автоматически и не отправляются без подтверждения."
+          label={t('Снимки экрана по моей команде')}
+          hint={t('Никогда не делаются автоматически и не отправляются без подтверждения.')}
         />
         <Toggle
           on={c.cloud}
           onChange={(v) => set('cloud', v)}
-          label="Отправка текста облачным провайдерам"
-          hint="Нужно для OpenAI / Anthropic / Gemini / AnyModel. Для Ollama не требуется."
+          label={t('Отправка текста облачным провайдерам')}
+          hint={t('Нужно для OpenAI / Anthropic / Gemini / AnyModel. Для Ollama не требуется.')}
         />
-        <Toggle on={c.history} onChange={(v) => set('history', v)} label="Сохранять историю сессий на этом компьютере" />
-        <div className="small muted">Телеметрии нет: приложение ничего не отправляет своим разработчикам.</div>
+        <Toggle on={c.history} onChange={(v) => set('history', v)} label={t('Сохранять историю сессий на этом компьютере')} />
+        <div className="small muted">{t('Телеметрии нет: приложение ничего не отправляет своим разработчикам.')}</div>
       </Section>
-      <Section title="Офлайн-режим">
+      <Section title={t('Офлайн-режим')}>
         <Toggle
           on={ctx.settings.offline}
           onChange={(v) => void ctx.patch({ offline: v })}
-          label="Работать без интернета"
-          hint="Блокирует все внешние адреса на уровне приложения. Работают только локальные модели (Ollama, LM Studio) и локальное распознавание."
+          label={t('Работать без интернета')}
+          hint={t('Блокирует все внешние адреса на уровне приложения. Работают только локальные модели (Ollama, LM Studio) и локальное распознавание.')}
         />
       </Section>
-      <Section title="Данные">
+      <Section title={t('Данные')}>
         <div className="small">
-          История, транскрипты и индексы документов лежат в SQLite в <span className="mono">%APPDATA%\copilot</span>. Ключи — в отдельном файле, зашифрованном
-          Windows (DPAPI). Сырое аудио не сохраняется.
+          {t('История, транскрипты и индексы документов лежат в SQLite в')} <span className="mono">%APPDATA%\copilot</span>
+          {t('. Ключи — в отдельном файле, зашифрованном Windows (DPAPI). Сырое аудио не сохраняется.')}
         </div>
         <div className="small muted">
-          Важно: то, что приложение не шлёт данные своим серверам, не значит, что данные не уходят провайдеру модели. Облачный провайдер получает текст вопроса
-          и выбранный контекст по своей политике данных.
+          {t(
+            'Важно: то, что приложение не шлёт данные своим серверам, не значит, что данные не уходят провайдеру модели. Облачный провайдер получает текст вопроса и выбранный контекст по своей политике данных.'
+          )}
         </div>
         <div className="row">
           <button
             className="btn danger"
             onClick={async () => {
               await api.history.removeAll()
-              setMsg('История и журнал диагностики удалены.')
+              setMsg(t('История и журнал диагностики удалены.'))
             }}
           >
-            Удалить всю историю
+            {t('Удалить всю историю')}
           </button>
           {msg && <span className="small">{msg}</span>}
         </div>
         <div className="small muted">
-          Ответственность за допустимость записи и AI-подсказок в конкретном интервью/встрече — на пользователе. Сообщайте участникам о записи.
+          {t('Ответственность за допустимость записи и AI-подсказок в конкретном интервью/встрече — на пользователе. Сообщайте участникам о записи.')}
         </div>
       </Section>
     </div>
@@ -279,10 +284,10 @@ function UsageTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
   const num = (v: string) => (v.trim() === '' ? null : Number(v))
   return (
     <div className="col" style={{ gap: 16 }}>
-      <Section title="Лимиты">
+      <Section title={t('Лимиты')}>
         <div className="grid2">
           <label className="field">
-            <span>Максимум $ за сессию (пусто — без лимита)</span>
+            <span>{t('Максимум $ за сессию (пусто — без лимита)')}</span>
             <input
               className="input"
               type="number"
@@ -293,7 +298,7 @@ function UsageTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
             />
           </label>
           <label className="field">
-            <span>Максимум $ в день</span>
+            <span>{t('Максимум $ в день')}</span>
             <input
               className="input"
               type="number"
@@ -304,7 +309,7 @@ function UsageTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
             />
           </label>
           <label className="field">
-            <span>Запросов в минуту</span>
+            <span>{t('Запросов в минуту')}</span>
             <input
               className="input"
               type="number"
@@ -314,7 +319,7 @@ function UsageTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
             />
           </label>
           <label className="field">
-            <span>Одновременных запросов</span>
+            <span>{t('Одновременных запросов')}</span>
             <input
               className="input"
               type="number"
@@ -326,13 +331,14 @@ function UsageTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
           </label>
         </div>
         <div className="small muted">
-          При достижении лимита платные запросы останавливаются до вашего подтверждения. Провайдер сам не переключается. Локальные модели лимитом $ не
-          ограничиваются.
+          {t(
+            'При достижении лимита платные запросы останавливаются до вашего подтверждения. Провайдер сам не переключается. Локальные модели лимитом $ не ограничиваются.'
+          )}
         </div>
       </Section>
-      <Section title="Цены моделей">
+      <Section title={t('Цены моделей')}>
         <div className="small muted">
-          Цены меняются — впишите актуальные с сайта провайдера ($ за 1 млн токенов). Без цены расход показывается как «Цена неизвестна», а не $0.
+          {t('Цены меняются — впишите актуальные с сайта провайдера ($ за 1 млн токенов). Без цены расход показывается как «Цена неизвестна», а не $0.')}
         </div>
         {uniq.map((r) => {
           const key = `${r.providerId}/${r.model}`
@@ -346,7 +352,7 @@ function UsageTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
                 type="number"
                 min={0}
                 step={0.01}
-                placeholder="вход"
+                placeholder={t('вход')}
                 value={p?.inputPerMTok ?? ''}
                 onChange={(e) => void ctx.patch({ pricing: { [key]: { inputPerMTok: Number(e.target.value), outputPerMTok: p?.outputPerMTok ?? 0 } } })}
               />
@@ -356,19 +362,19 @@ function UsageTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
                 type="number"
                 min={0}
                 step={0.01}
-                placeholder="выход"
+                placeholder={t('выход')}
                 value={p?.outputPerMTok ?? ''}
                 onChange={(e) => void ctx.patch({ pricing: { [key]: { inputPerMTok: p?.inputPerMTok ?? 0, outputPerMTok: Number(e.target.value) } } })}
               />
             </div>
           )
         })}
-        {!uniq.length && <div className="muted small">Сначала выберите модели на вкладке «Провайдеры».</div>}
+        {!uniq.length && <div className="muted small">{t('Сначала выберите модели на вкладке «Провайдеры».')}</div>}
       </Section>
-      <Section title="Текущая сессия">
+      <Section title={t('Текущая сессия')}>
         <div className="small">
-          Запросов: {snap.cost.requests} · расход: {snap.cost.usd == null ? '—' : `$${snap.cost.usd.toFixed(4)}`}
-          {snap.cost.unknownPriced > 0 && ` · без цены: ${snap.cost.unknownPriced}`}
+          {t('Запросов: {requests} · расход: {usd}', { requests: snap.cost.requests, usd: snap.cost.usd == null ? '—' : `$${snap.cost.usd.toFixed(4)}` })}
+          {snap.cost.unknownPriced > 0 && t(' · без цены: {unknownPriced}', { unknownPriced: snap.cost.unknownPriced })}
         </div>
       </Section>
     </div>
@@ -395,10 +401,10 @@ function DiagnosticsTab() {
   return (
     <div className="col" style={{ gap: 16 }}>
       <Section
-        title="Проверка системы"
+        title={t('Проверка системы')}
         aside={
           <button className="btn primary" onClick={() => void run()} disabled={busy}>
-            {busy ? 'Проверяю…' : 'Запустить проверку'}
+            {busy ? t('Проверяю…') : t('Запустить проверку')}
           </button>
         }
       >
@@ -422,22 +428,24 @@ function DiagnosticsTab() {
                   }
                 }}
               >
-                Установить OCR (≈10 МБ)
+                {t('Установить OCR (≈10 МБ)')}
               </button>
             )}
           </div>
         ))}
-        {!rep && <div className="muted small">Проверит ключи, распознавание, соединение с моделями, горячие клавиши, защиту окна, офлайн-режим и базу.</div>}
-        <ReportActions title="Проблема в Copilot" />
+        {!rep && (
+          <div className="muted small">{t('Проверит ключи, распознавание, соединение с моделями, горячие клавиши, защиту окна, офлайн-режим и базу.')}</div>
+        )}
+        <ReportActions title={t('Проблема в Copilot')} />
       </Section>
-      <Section title="Журнал (без ключей и текстов разговоров)">
+      <Section title={t('Журнал (без ключей и текстов разговоров)')}>
         <div className="col mono small scroll" style={{ maxHeight: 280, gap: 2 }}>
           {log?.map((l, i) => (
             <div key={i}>
               <span className="faint">{fmtDate(l.at)}</span> {l.kind} {l.data.slice(0, 200)}
             </div>
           ))}
-          {log && !log.length && <div className="muted">Пусто</div>}
+          {log && !log.length && <div className="muted">{t('Пусто')}</div>}
         </div>
       </Section>
     </div>

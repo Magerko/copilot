@@ -1,9 +1,9 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import type { DeepPartial, ProviderConfig, Settings } from '@shared/types'
+import type { DeepPartial, ProviderConfig, Settings, UiLang } from '@shared/types'
 
 export const DEFAULT_SETTINGS: Settings = {
   onboarded: false,
-  uiLang: 'ru',
+  uiLang: 'en',
   answerLang: 'auto',
   offline: false,
   autoAnswer: false,
@@ -73,9 +73,12 @@ export class SettingsStore {
 
   constructor(
     private settingsPath: string,
-    private providersPath: string
+    private providersPath: string,
+    systemLang: UiLang = 'en'
   ) {
-    this.current = deepMerge(DEFAULT_SETTINGS, readJson<DeepPartial<Settings>>(settingsPath) ?? undefined)
+    const file = readJson<DeepPartial<Settings>>(settingsPath)
+    // A fresh install follows the OS language; an existing settings file without uiLang predates the choice and has always meant Russian.
+    this.current = deepMerge({ ...DEFAULT_SETTINGS, uiLang: file ? 'ru' : systemLang }, file ?? undefined)
     this.providerList = readJson<ProviderConfig[]>(providersPath) ?? []
   }
 

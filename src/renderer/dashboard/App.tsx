@@ -3,7 +3,7 @@ import type { Settings } from '@shared/types'
 import { api, km, type InitialState } from '../lib/api'
 import { CaptureController } from '../lib/audio'
 import { useAsrFeed, useSettingsFeed, useSnapshot } from '../lib/hooks'
-import { setLang, t } from '../lib/i18n'
+import { setLang, t } from '@shared/i18n'
 import { History } from './History'
 import { Home } from './Home'
 import { Live } from './Live'
@@ -40,7 +40,6 @@ export function App() {
 
   useEffect(() => {
     if (!settings) return
-    setLang(settings.uiLang)
     document.documentElement.dataset.theme = settings.overlay.theme === 'light' ? 'light' : 'dark'
   }, [settings])
 
@@ -76,15 +75,16 @@ export function App() {
     setSub(s)
   }
   const ctx: Ctx = { init, settings, patch, go }
+  setLang(settings.uiLang)
 
   if (!settings.onboarded) return <Onboarding ctx={ctx} asr={asr} />
 
   const nav: [Page, string][] = [
-    ['home', 'Главная'],
-    ['live', 'Сессия'],
-    ['history', 'История'],
-    ['profile', 'Профиль и документы'],
-    ['settings', 'Настройки']
+    ['home', t('Главная')],
+    ['live', t('Сессия')],
+    ['history', t('История')],
+    ['profile', t('Профиль и документы')],
+    ['settings', t('Настройки')]
   ]
 
   return (
@@ -112,7 +112,7 @@ export function App() {
             </button>
           )}
           <div className="faint small">
-            v{init.version} · {settings.offline ? 'офлайн' : 'BYOK'}
+            v{init.version} · {settings.offline ? t('офлайн') : 'BYOK'}
           </div>
         </div>
       </aside>

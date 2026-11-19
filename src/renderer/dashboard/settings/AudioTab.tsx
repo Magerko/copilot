@@ -1,3 +1,4 @@
+import { t, tk } from '@shared/i18n'
 import { useEffect, useState } from 'react'
 import type { AsrPreflightIssue, AsrStatus, EndOfSpeech, Lang, PlaybackDevice, Source } from '@shared/types'
 import { api } from '../../lib/api'
@@ -6,24 +7,30 @@ import type { Ctx } from '../App'
 import { ErrorText, Meter, ReportActions, Toggle } from '../ui'
 
 const ASR_OPTIONS = [
-  { backend: 'cpu' as const, model: 'base', title: 'Быстрый (процессор)', size: '≈160 МБ', note: '≈1 с на фразу на CPU. Подходит всем.' },
-  { backend: 'cpu' as const, model: 'small', title: 'Точнее (процессор)', size: '≈500 МБ', note: '≈2 с на фразу — медленнее, но лучше на акцентах.' },
+  { backend: 'cpu' as const, model: 'base', title: tk('Быстрый (процессор)'), size: tk('≈160 МБ'), note: tk('≈1 с на фразу на CPU. Подходит всем.') },
+  {
+    backend: 'cpu' as const,
+    model: 'small',
+    title: tk('Точнее (процессор)'),
+    size: tk('≈500 МБ'),
+    note: tk('≈2 с на фразу — медленнее, но лучше на акцентах.')
+  },
   {
     backend: 'cuda' as const,
     model: 'turbo',
-    title: 'Максимум (видеокарта NVIDIA)',
-    size: '≈1.3 ГБ',
-    note: '≈0.1 с на фразу и лучшая точность. Первый запуск прогревается до 30 с.'
+    title: tk('Максимум (видеокарта NVIDIA)'),
+    size: tk('≈1.3 ГБ'),
+    note: tk('≈0.1 с на фразу и лучшая точность. Первый запуск прогревается до 30 с.')
   }
 ]
 
 // A fixed language is ~1.5× faster on CPU (spike S2, audit 2026-10-28) and never turns speech into a translation.
 export const ASR_LANG_OPTIONS = (
   <>
-    <option value="ru">Русский</option>
-    <option value="uk">Українська</option>
+    <option value="ru">{t('Русский')}</option>
+    <option value="uk">{t('Українська')}</option>
     <option value="en">English</option>
-    <option value="auto">Смешанный — автоопределение (медленнее)</option>
+    <option value="auto">{t('Смешанный — автоопределение (медленнее)')}</option>
   </>
 )
 
@@ -64,14 +71,14 @@ export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus |
           const disabled = busy || (o.backend === 'cuda' && nvidia === false)
           return (
             <div key={o.model} className={`asr-opt ${active ? 'on' : ''}`}>
-              <b>{o.title}</b>
-              <span className="small muted">{o.note}</span>
+              <b>{t(o.title)}</b>
+              <span className="small muted">{t(o.note)}</span>
               <span className="small faint">
-                Загрузка {o.size}
-                {o.backend === 'cuda' && nvidia === false ? ' · NVIDIA не найдена' : ''}
+                {t('Загрузка {size}', { size: t(o.size) })}
+                {o.backend === 'cuda' && nvidia === false ? ` · ${t('NVIDIA не найдена')}` : ''}
               </span>
               <button className={`btn sm ${active ? '' : 'primary'}`} disabled={disabled || !!ready} onClick={() => void install(o.backend, o.model)}>
-                {ready ? 'Установлено' : active ? 'Доустановить' : 'Установить и выбрать'}
+                {ready ? t('Установлено') : active ? t('Доустановить') : t('Установить и выбрать')}
               </button>
             </div>
           )
@@ -80,23 +87,27 @@ export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus |
       {dl && (
         <div className="col" style={{ gap: 4 }}>
           <div className="small">
-            Загрузка: {dl.name} — {Math.round(dl.received / 1048576)} / {dl.total ? Math.round(dl.total / 1048576) : '?'} МБ
+            {t('Загрузка: {name} — {v} / {v2} МБ', {
+              name: dl.name,
+              v: Math.round(dl.received / 1048576),
+              v2: dl.total ? Math.round(dl.total / 1048576) : '?'
+            })}
           </div>
           <div className="meter">
             <i style={{ width: `${dl.total ? (dl.received / dl.total) * 100 : 5}%`, background: 'var(--info)' }} />
           </div>
-          <div className="small faint">Модели проверяются по SHA-256 после загрузки.</div>
+          <div className="small faint">{t('Модели проверяются по SHA-256 после загрузки.')}</div>
         </div>
       )}
       {blocked ? (
         <div className="banner error small col" style={{ gap: 6 }}>
-          <b>Установка остановлена до загрузки модели — компьютер не прошёл проверку:</b>
+          <b>{t('Установка остановлена до загрузки модели — компьютер не прошёл проверку:')}</b>
           {blocked.issues.map((i) => (
             <div key={i.id}>• {i.message}</div>
           ))}
           <div className="row">
             <button className="btn sm" disabled={busy} onClick={() => void install(blocked.backend, blocked.model, true)}>
-              Всё равно установить
+              {t('Всё равно установить')}
             </button>
           </div>
         </div>
@@ -108,7 +119,7 @@ export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus |
           {w.message}
         </div>
       ))}
-      {(blocked || err || asr?.error) && <ReportActions title="Распознавание речи не запускается" />}
+      {(blocked || err || asr?.error) && <ReportActions title={t('Распознавание речи не запускается')} />}
     </div>
   )
 }
@@ -124,15 +135,15 @@ function Probe({ source, deviceId }: { source: Source; deviceId: string | null }
       const max = await probeLevel(source, deviceId, 4000, setLevel)
       setVerdict(
         max > 0.02
-          ? 'Сигнал есть — всё слышно.'
+          ? t('Сигнал есть — всё слышно.')
           : max > 0.004
-            ? 'Очень тихо — проверьте громкость.'
+            ? t('Очень тихо — проверьте громкость.')
             : source === 'user'
-              ? 'Тишина. Проверьте выбранный микрофон и его громкость в Windows.'
-              : 'Тишина. Включите звук в звонке/видео во время проверки.'
+              ? t('Тишина. Проверьте выбранный микрофон и его громкость в Windows.')
+              : t('Тишина. Включите звук в звонке/видео во время проверки.')
       )
     } catch (e) {
-      setVerdict(`Ошибка: ${(e as Error).message}`)
+      setVerdict(t('Ошибка: {message}', { message: (e as Error).message }))
     } finally {
       setLevel(0)
       setBusy(false)
@@ -142,7 +153,7 @@ function Probe({ source, deviceId }: { source: Source; deviceId: string | null }
     <div className="col" style={{ gap: 6 }}>
       <div className="row">
         <button className="btn sm" onClick={() => void run()} disabled={busy}>
-          {busy ? 'Слушаю 4 с…' : source === 'user' ? 'Слышит ли меня?' : 'Слышит ли собеседника?'}
+          {busy ? t('Слушаю 4 с…') : source === 'user' ? t('Слышит ли меня?') : t('Слышит ли собеседника?')}
         </button>
         <div className="grow">
           <Meter value={level} />
@@ -184,12 +195,17 @@ export function DeviceSettings({ ctx }: { ctx: Ctx }) {
   return (
     <div className="grid2">
       <div className="col">
-        <Toggle on={a.captureMic} onChange={(v) => void ctx.patch({ audio: { captureMic: v } })} label="Мой микрофон" hint="Ваша речь — источник «user»" />
+        <Toggle
+          on={a.captureMic}
+          onChange={(v) => void ctx.patch({ audio: { captureMic: v } })}
+          label={t('Мой микрофон')}
+          hint={t('Ваша речь — источник «user»')}
+        />
         <select className="input" value={a.micDeviceId ?? ''} onChange={(e) => void ctx.patch({ audio: { micDeviceId: e.target.value || null } })}>
-          <option value="">Системный по умолчанию</option>
+          <option value="">{t('Системный по умолчанию')}</option>
           {inputs.map((m) => (
             <option key={m.deviceId} value={m.deviceId}>
-              {m.label || 'Микрофон'}
+              {m.label || t('Микрофон')}
             </option>
           ))}
         </select>
@@ -199,14 +215,16 @@ export function DeviceSettings({ ctx }: { ctx: Ctx }) {
         <Toggle
           on={a.captureSystem}
           onChange={(v) => void ctx.patch({ audio: { captureSystem: v } })}
-          label="Звук собеседника"
-          hint="Звук с выбранного устройства воспроизведения: наушников, динамиков или канала Sonar."
+          label={t('Звук собеседника')}
+          hint={t('Звук с выбранного устройства воспроизведения: наушников, динамиков или канала Sonar.')}
         />
         <label className="field">
-          <span>Источник звука собеседника — устройство воспроизведения</span>
+          <span>{t('Источник звука собеседника — устройство воспроизведения')}</span>
           <select className="input" value={a.systemDeviceId ?? ''} onChange={(e) => void ctx.patch({ audio: { systemDeviceId: e.target.value || null } })}>
-            <option value="">Автоматически — системный звук</option>
-            {a.systemDeviceId && !outputs.some((m) => m.id === a.systemDeviceId) && <option value={a.systemDeviceId}>Выбранное устройство недоступно</option>}
+            <option value="">{t('Автоматически — системный звук')}</option>
+            {a.systemDeviceId && !outputs.some((m) => m.id === a.systemDeviceId) && (
+              <option value={a.systemDeviceId}>{t('Выбранное устройство недоступно')}</option>
+            )}
             {outputs.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.label}
@@ -216,9 +234,11 @@ export function DeviceSettings({ ctx }: { ctx: Ctx }) {
         </label>
         <ErrorText text={outputError} />
         <div className="small muted">
-          «Автоматически» — весь звук Windows, как раньше. Отдельное устройство полезно, если звонок идёт в другие наушники или в канал виртуального микшера (например, Chat в SteelSeries Sonar). Выбор применяется при запуске новой сессии.
+          {t(
+            '«Автоматически» — весь звук Windows, как раньше. Отдельное устройство полезно, если звонок идёт в другие наушники или в канал виртуального микшера (например, Chat в SteelSeries Sonar). Выбор применяется при запуске новой сессии.'
+          )}
         </div>
-        <div className="small muted">Совет: наушники убирают эхо собеседника в микрофоне.</div>
+        <div className="small muted">{t('Совет: наушники убирают эхо собеседника в микрофоне.')}</div>
         <Probe source="remote" deviceId={a.systemDeviceId} />
       </div>
     </div>
@@ -231,22 +251,22 @@ export function AudioTab({ ctx, asr }: { ctx: Ctx; asr: AsrStatus | null }) {
   return (
     <div className="col" style={{ gap: 16 }}>
       <section className="card col">
-        <h2>Устройства</h2>
+        <h2>{t('Устройства')}</h2>
         <DeviceSettings ctx={ctx} />
-        <div className="small muted">Сырое аудио на диск не пишется. Пауза и «Завершить» останавливают захват полностью.</div>
+        <div className="small muted">{t('Сырое аудио на диск не пишется. Пауза и «Завершить» останавливают захват полностью.')}</div>
       </section>
       <section className="card col">
-        <h2>Распознавание речи (локально, whisper.cpp)</h2>
+        <h2>{t('Распознавание речи (локально, whisper.cpp)')}</h2>
         <AsrInstaller ctx={ctx} asr={asr} />
         <div className="grid2">
           <label className="field">
-            <span>Язык речи</span>
+            <span>{t('Язык речи')}</span>
             <select className="input" value={s.language} onChange={(e) => void ctx.patch({ asr: { language: e.target.value as 'auto' | Lang } })}>
               {ASR_LANG_OPTIONS}
             </select>
           </label>
           <label className="field">
-            <span>Потоков процессора</span>
+            <span>{t('Потоков процессора')}</span>
             <input
               className="input"
               type="number"
@@ -257,20 +277,20 @@ export function AudioTab({ ctx, asr }: { ctx: Ctx; asr: AsrStatus | null }) {
             />
           </label>
           <label className="field">
-            <span>Конец фразы</span>
+            <span>{t('Конец фразы')}</span>
             <select
               className="input"
               value={ctx.settings.audio.endOfSpeech}
               onChange={(e) => void ctx.patch({ audio: { endOfSpeech: e.target.value as EndOfSpeech } })}
             >
-              <option value="reliable">Надёжнее — пауза 0,7 с (по умолчанию)</option>
-              <option value="fast">Быстрее — пауза 0,4 с</option>
+              <option value="reliable">{t('Надёжнее — пауза 0,7 с (по умолчанию)')}</option>
+              <option value="fast">{t('Быстрее — пауза 0,4 с')}</option>
             </select>
-            <span className="small faint">Быстрее — ответ раньше, но вопрос с паузой может разбиться на части. Применяется к следующей сессии.</span>
+            <span className="small faint">{t('Быстрее — ответ раньше, но вопрос с паузой может разбиться на части. Применяется к следующей сессии.')}</span>
           </label>
         </div>
         <label className="field">
-          <span>Словарь терминов — помогает правильно писать названия (через запятую)</span>
+          <span>{t('Словарь терминов — помогает правильно писать названия (через запятую)')}</span>
           <input
             className="input"
             value={vocab}
@@ -287,7 +307,9 @@ export function AudioTab({ ctx, asr }: { ctx: Ctx; asr: AsrStatus | null }) {
             }
           />
         </label>
-        {asr?.lastLatencyMs != null && <div className="small muted">Последняя задержка распознавания: {asr.lastLatencyMs} мс</div>}
+        {asr?.lastLatencyMs != null && (
+          <div className="small muted">{t('Последняя задержка распознавания: {lastLatencyMs} мс', { lastLatencyMs: asr.lastLatencyMs })}</div>
+        )}
       </section>
     </div>
   )

@@ -1,3 +1,4 @@
+import { t, tk } from '@shared/i18n'
 import type { AppError, ErrorCode } from '@shared/types'
 import { ProviderError } from '../net/guard'
 import { redact } from '../storage/redact'
@@ -5,26 +6,26 @@ import { redact } from '../storage/redact'
 export { ProviderError }
 
 const MESSAGES: Record<ErrorCode, string> = {
-  auth: 'Проверьте API-ключ',
-  quota: 'Закончился баланс или лимит у провайдера',
-  rate_limit: 'Слишком много запросов — провайдер просит подождать',
-  server: 'Сбой на стороне провайдера',
-  timeout: 'Провайдер не ответил вовремя',
-  network: 'Сеть недоступна',
-  offline_blocked: 'Заблокировано офлайн-режимом',
-  budget_blocked: 'Достигнут лимит бюджета',
-  bad_request: 'Провайдер отклонил запрос',
-  not_found: 'Модель или адрес не найдены',
-  cancelled: 'Отменено',
-  unsupported: 'Функция не поддерживается моделью',
-  asr_unavailable: 'Распознавание речи недоступно',
-  device_unavailable: 'Устройство недоступно',
-  unknown: 'Неизвестная ошибка'
+  auth: tk('Проверьте API-ключ'),
+  quota: tk('Закончился баланс или лимит у провайдера'),
+  rate_limit: tk('Слишком много запросов — провайдер просит подождать'),
+  server: tk('Сбой на стороне провайдера'),
+  timeout: tk('Провайдер не ответил вовремя'),
+  network: tk('Сеть недоступна'),
+  offline_blocked: tk('Заблокировано офлайн-режимом'),
+  budget_blocked: tk('Достигнут лимит бюджета'),
+  bad_request: tk('Провайдер отклонил запрос'),
+  not_found: tk('Модель или адрес не найдены'),
+  cancelled: tk('Отменено'),
+  unsupported: tk('Функция не поддерживается моделью'),
+  asr_unavailable: tk('Распознавание речи недоступно'),
+  device_unavailable: tk('Устройство недоступно'),
+  unknown: tk('Неизвестная ошибка')
 }
 
 export function appError(code: ErrorCode, detail?: string, status?: number): AppError {
   // Providers echo the rejected key in 401 bodies; detail reaches the UI and the screen may be shared, so I redact it.
-  return { code, message: MESSAGES[code], detail: detail === undefined ? undefined : redact(detail).slice(0, 400), status }
+  return { code, message: t(MESSAGES[code]), detail: detail === undefined ? undefined : redact(detail).slice(0, 400), status }
 }
 
 export function fromHttp(status: number, body: string, headers?: Headers | null): ProviderError {
