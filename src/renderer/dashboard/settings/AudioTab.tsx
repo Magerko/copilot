@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { AsrStatus, Lang, Source } from '@shared/types'
+import type { AsrPreflightIssue, AsrStatus, Lang, Source } from '@shared/types'
 import { api } from '../../lib/api'
 import { probeLevel } from '../../lib/audio'
 import type { Ctx } from '../App'
@@ -31,17 +31,23 @@ export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus |
   const [nvidia, setNvidia] = useState<boolean | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [blocked, setBlocked] = useState<{ backend: 'cpu' | 'cuda'; model: string; issues: AsrPreflightIssue[] } | null>(null)
+  const [warnings, setWarnings] = useState<AsrPreflightIssue[]>([])
   useEffect(() => {
     void api.hasNvidia().then(setNvidia)
   }, [])
   const cur = ctx.settings.asr
   const dl = asr?.download
 
-  const install = async (backend: 'cpu' | 'cuda', model: string) => {
+  const install = async (backend: 'cpu' | 'cuda', model: string, force = false) => {
     setErr(null)
+    setBlocked(null)
+    setWarnings([])
     setBusy(true)
     try {
-      await api.asr.install(backend, model)
+      const r = await api.asr.install(backend, model, force)
+      if (!r.ok) setBlocked({ backend, model, issues: r.blocked })
+      else setWarnings(r.warnings)
     } catch (e) {
       setErr((e as Error).message)
     } finally {
@@ -82,7 +88,26 @@ export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus |
           <div className="small faint">Модели проверяются по SHA-256 после загрузки.</div>
         </div>
       )}
-      <ErrorText text={err ?? asr?.error ?? null} />
+      {blocked ? (
+        <div className="banner error small col" style={{ gap: 6 }}>
+          <b>Установка остановлена до загрузки модели — компьютер не прошёл проверку:</b>
+          {blocked.issues.map((i) => (
+            <div key={i.id}>• {i.message}</div>
+          ))}
+          <div className="row">
+            <button className="btn sm" disabled={busy} onClick={() => void install(blocked.backend, blocked.model, true)}>
+              Всё равно установить
+            </button>
+          </div>
+        </div>
+      ) : (
+        <ErrorText text={err ?? asr?.error ?? null} />
+      )}
+      {warnings.map((w) => (
+        <div key={w.id} className="banner warn small">
+          {w.message}
+        </div>
+      ))}
     </div>
   )
 }

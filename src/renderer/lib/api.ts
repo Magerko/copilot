@@ -1,6 +1,7 @@
 import type {
   AnswerKind,
   AppSnapshot,
+  AsrInstallResult,
   AsrStatus,
   DeepPartial,
   DiagReport,
@@ -130,7 +131,7 @@ export const api = {
   },
   asr: {
     status: () => call<AsrStatus>('km:asr:status'),
-    install: (backend: 'cpu' | 'cuda', model: string) => call<boolean>('km:asr:install', backend, model)
+    install: (backend: 'cpu' | 'cuda', model: string, force = false) => call<AsrInstallResult>('km:asr:install', backend, model, force)
   },
   installOcr: () => call<void>('km:ocr:install'),
   hasNvidia: () => call<boolean>('km:gpu'),

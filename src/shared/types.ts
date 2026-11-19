@@ -313,6 +313,15 @@ export interface AsrStatus {
   error: string | null
 }
 
+export interface AsrPreflightIssue {
+  id: 'vcredist' | 'avx' | 'port' | 'server'
+  fatal: boolean
+  message: string
+}
+
+/** blocked: a check failed before the large model download, nothing more was downloaded; `force` skips the checks. */
+export type AsrInstallResult = { ok: true; running: boolean; warnings: AsrPreflightIssue[] } | { ok: false; blocked: AsrPreflightIssue[] }
+
 export interface SessionStartOptions {
   mode: 'practice' | 'live' | 'meeting'
 }

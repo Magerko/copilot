@@ -20,6 +20,7 @@ import { join } from 'node:path'
 import type {
   AnswerKind,
   AppSnapshot,
+  AsrInstallResult,
   DeepPartial,
   Lang,
   ModelRole,
@@ -33,6 +34,7 @@ import type {
 } from '@shared/types'
 import { AsrAssets, type AsrBackend } from './asr/assets'
 import { AsrManager } from './asr/manager'
+import { checkEnvironment, checkServer, systemPreflightDeps } from './asr/preflight'
 import { SileroGate } from './asr/silero'
 import { BudgetManager } from './budget/budget'
 import { extractText } from './context/importers'
@@ -693,18 +695,38 @@ function registerIpc(): void {
   })
 
   handle('km:asr:status', () => asr.status)
-  handle('km:asr:install', async (backend: AsrBackend, model: string) => {
+  handle('km:asr:install', async (backend: AsrBackend, model: string, force?: boolean): Promise<AsrInstallResult> => {
     const progress = (p: { name: string; received: number; total: number }) => {
       asr.setDownload(p)
     }
     try {
+      // I check what usually breaks whisper-server (VC++ runtime, AVX, loopback port) before the large downloads,
+      // instead of explaining an exit code after 160–600 MB have already been fetched.
+      const deps = systemPreflightDeps()
+      const env = await checkEnvironment(deps)
+      log('asr_preflight', { backend, model, facts: env.facts, issues: env.issues.map((i) => i.id) })
+      const block = (issues: typeof env.issues): AsrInstallResult | null => {
+        const fatal = issues.filter((i) => i.fatal)
+        if (!fatal.length || force) return null
+        asr.setDownload(null, fatal.map((i) => i.message).join(' '))
+        return { ok: false, blocked: fatal }
+      }
+      const early = block(env.issues)
+      if (early) return early
       if (!assets.serverPath(backend)) await assets.downloadBinary(backend, progress)
+      const server = assets.serverPath(backend)
+      const serverIssues = server && process.platform === 'win32' ? await checkServer(deps, server) : []
+      if (serverIssues.length) log('asr_preflight_server', { backend, issues: serverIssues.map((i) => i.message) })
+      const late = block(serverIssues)
+      if (late) return late
       if (!assets.hasModel(model)) await assets.downloadModel(model, progress)
       asr.setDownload(null)
       const prev = structuredClone(s())
       settings.patch({ asr: { backend, model } })
       applySettings(prev)
-      return await asr.ensure()
+      const running = await asr.ensure()
+      // Non-fatal findings only matter when the server then fails to start.
+      return { ok: true, running, warnings: running ? [] : env.issues.filter((i) => !i.fatal) }
     } catch (e) {
       asr.setDownload(null, e instanceof Error ? e.message : String(e))
       throw e
