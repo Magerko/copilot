@@ -49,7 +49,7 @@ export function Meter({ value }: { value: number }) {
   )
 }
 
-/** Copy the diagnostics report, or open a prefilled GitHub issue with it (the user reviews it there before sending). */
+/** Copy the diagnostics report, or copy it and open an empty GitHub issue form for the user to paste it into. */
 export function ReportActions({ title }: { title: string }) {
   const [msg, setMsg] = useState<string | null>(null)
   const copy = async () => {
@@ -62,9 +62,14 @@ export function ReportActions({ title }: { title: string }) {
   }
   const issue = async () => {
     try {
+      // A report in the URL would reach GitHub and the browser history the moment the page opens, before the user has
+      // seen it. Through the clipboard nothing leaves the machine until they paste and submit.
       const fence = '```'
-      const report = await api.diagReport()
-      await api.open(newIssueUrl(title, ['<!-- What were you doing, what went wrong? -->', '', fence, report, fence].join('\n')))
+      await api.copy([fence, await api.diagReport(), fence].join('\n'))
+      await api.open(
+        newIssueUrl(title, ['<!-- What were you doing, what went wrong? -->', '', '<!-- Paste the diagnostics report from the clipboard here. -->'].join('\n'))
+      )
+      setMsg(t('Отчёт скопирован. Вставьте его в форму на GitHub, проверьте и отправьте.'))
     } catch (e) {
       setMsg((e as Error).message)
     }
