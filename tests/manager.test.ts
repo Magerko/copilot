@@ -1,11 +1,12 @@
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { setLang, t } from '@shared/i18n'
 import type { ChatRequest, Profile, ProviderConfig, Settings, StreamChunk } from '@shared/types'
 import { BudgetManager } from '../src/main/budget/budget'
 import type { ProviderAdapter } from '../src/main/providers/adapter'
-import { SessionManager, type ResolvedTarget } from '../src/main/session/manager'
+import { msgStatus, SessionManager, type ResolvedTarget } from '../src/main/session/manager'
 import { Db } from '../src/main/storage/db'
 import { DEFAULT_SETTINGS, deepMerge } from '../src/main/storage/settings'
 
@@ -211,5 +212,28 @@ describe('SessionManager', () => {
     await until(() => mgr.snap.answers.say?.status === 'done' && mgr.snap.answers.points?.status === 'done')
     expect(mgr.snap.answers.say?.text).toContain('четыре')
     expect(mgr.snap.state).toBe('answer_ready')
+  })
+})
+
+describe('status texts after a language switch', () => {
+  afterEach(() => setLang('en'))
+
+  it('translate mic, system and overlay again, including values that are keys', () => {
+    setLang('uk')
+    const { mgr } = setup()
+    mgr.setStatus('mic', msgStatus('warn', '{why} — переподключаюсь…', { why: 'устройство отключено' }))
+    mgr.setStatus('system', msgStatus('ok', 'Sonar Chat (playback)'))
+    mgr.setStatus('overlay', msgStatus('ok', 'компактный'))
+    expect(mgr.snap.status.mic.label).toBe('пристрій від’єднано — перепідключаюся…')
+    setLang('en')
+    mgr.retranslateStatuses()
+    expect(mgr.snap.status.mic.label).toBe('device disconnected — reconnecting…')
+    expect(mgr.snap.status.system.label).toBe('Sonar Chat (playback)')
+    expect(mgr.snap.status.overlay.label).toBe('compact')
+    expect(mgr.snap.status.asr.label).toBe('off')
+    setLang('zh')
+    mgr.retranslateStatuses()
+    expect(mgr.snap.status.overlay.label).toBe(t('компактный'))
+    expect(mgr.snap.status.overlay.label).not.toBe('compact')
   })
 })

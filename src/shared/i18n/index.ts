@@ -38,6 +38,18 @@ export function t(ru: string, vars?: Record<string, string | number | null | und
   return out
 }
 
+/** Translates a key whose values may themselves be keys (a reason such as «пауза»); other text passes through unchanged. */
+export function tMsg(k: string, v?: Record<string, string | number>): string {
+  if (!v) return t(k)
+  return t(k, Object.fromEntries(Object.entries(v).map(([n, x]) => [n, typeof x === 'string' ? t(x) : x])))
+}
+
+/** The default profile is stored under the name of the language it was created in; I show it in the current one unless renamed. */
+export function profileName(p: { id: string; name: string }): string {
+  const known = DICT['Основной']
+  return p.id === 'default' && (p.name === 'Основной' || !!known?.includes(p.name)) ? t('Основной') : p.name
+}
+
 /** Marks a key that is stored now and translated later with t(), e.g. labels in module-level tables. */
 export function tk(ru: string): string {
   return ru

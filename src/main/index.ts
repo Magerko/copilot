@@ -1,4 +1,4 @@
-import { detectUiLang, setLang, t, tk } from '@shared/i18n'
+import { detectUiLang, profileName, setLang, t, tk } from '@shared/i18n'
 import {
   app,
   BrowserWindow,
@@ -50,7 +50,7 @@ import { PRESETS } from './providers/presets'
 import { ProviderRegistry } from './providers/registry'
 import { runStream } from './providers/runner'
 import { Ocr } from './screen/ocr'
-import { SessionManager } from './session/manager'
+import { msgStatus, SessionManager } from './session/manager'
 import { Db } from './storage/db'
 import { redact, redactDeep } from './storage/redact'
 import { SecretStore } from './storage/secrets'
@@ -124,7 +124,8 @@ function ensureDefaultProfile(): void {
 
 function profile(): Profile {
   const all = db.listProfiles()
-  return all.find((p) => p.id === s().activeProfileId) ?? all[0]
+  const p = all.find((p) => p.id === s().activeProfileId) ?? all[0]
+  return { ...p, name: profileName(p) }
 }
 
 // I coalesce the snapshot broadcast: streaming emits per token, the UI needs ≤ 30 fps.
@@ -183,6 +184,7 @@ function applySettings(prev: Settings | null): void {
   if (prev && prev.uiLang !== st.uiLang) {
     refreshTray()
     applyProtection()
+    sessionMgr.retranslateStatuses()
   }
   guard.setOffline(st.offline)
   budget.update(st.budget, st.pricing)
@@ -233,7 +235,7 @@ function ensureOverlay(): BrowserWindow {
   overlay.on('resized', save)
   overlay.on('closed', () => {
     overlay = null
-    sessionMgr.setStatus('overlay', { state: 'off', label: t('скрыт') })
+    sessionMgr.setStatus('overlay', msgStatus('off', tk('скрыт')))
   })
   overlay.webContents.once('did-finish-load', () => {
     overlay?.webContents.send('km:settings', s())
@@ -248,13 +250,13 @@ function showOverlay(): void {
   w.setBounds(sanitizeBounds(w.getBounds()))
   // I show it inactive so the foreground window (IDE, Zoom) keeps keyboard focus (spike S1).
   w.showInactive()
-  sessionMgr.setStatus('overlay', { state: 'ok', label: s().overlay.expanded ? t('развёрнут') : t('компактный') })
+  sessionMgr.setStatus('overlay', msgStatus('ok', s().overlay.expanded ? tk('развёрнут') : tk('компактный')))
 }
 
 function toggleOverlay(): void {
   if (overlay?.isVisible()) {
     overlay.hide()
-    sessionMgr.setStatus('overlay', { state: 'off', label: t('скрыт') })
+    sessionMgr.setStatus('overlay', msgStatus('off', tk('скрыт')))
   } else showOverlay()
 }
 
@@ -665,8 +667,8 @@ function registerIpc(): void {
     sessionMgr.setLevel(m.source, m.rms)
     emit()
   })
-  ipcMain.on('km:audio-status', (_e, m: { source: Source; state: 'ok' | 'off' | 'warn' | 'error'; label: string }) => {
-    sessionMgr.setStatus(m.source === 'user' ? 'mic' : 'system', { state: m.state, label: m.label })
+  ipcMain.on('km:audio-status', (_e, m: { source: Source; state: 'ok' | 'off' | 'warn' | 'error'; k: string; v?: Record<string, string | number> }) => {
+    sessionMgr.setStatus(m.source === 'user' ? 'mic' : 'system', msgStatus(m.state, String(m.k).slice(0, 400), m.v && typeof m.v === 'object' ? m.v : undefined))
     if (m.state === 'error') log('audio_error', m)
   })
 
@@ -689,7 +691,7 @@ function registerIpc(): void {
   handle('km:screen:submit', (png: string, task: ScreenTask, withCode: boolean, codeLang: string) => submitRegion(png, task, withCode, codeLang))
   handle('km:screen:cancel', () => picker?.close())
 
-  handle('km:profiles:list', () => db.listProfiles())
+  handle('km:profiles:list', () => db.listProfiles().map((p) => ({ ...p, name: profileName(p) })))
   handle('km:profiles:upsert', (p: Profile) => {
     const saved = { ...p, id: p.id || randomUUID().slice(0, 8) }
     db.upsertProfile(saved)

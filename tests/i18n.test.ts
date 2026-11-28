@@ -4,7 +4,7 @@ import { join, relative, sep } from 'node:path'
 import ts from 'typescript'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DICT } from '../src/shared/i18n/dict'
-import { detectUiLang, setLang, t, UI_LANGS } from '../src/shared/i18n'
+import { detectUiLang, profileName, setLang, t, UI_LANGS } from '../src/shared/i18n'
 import { SettingsStore } from '../src/main/storage/settings'
 
 const ROOT = join(__dirname, '..')
@@ -181,4 +181,23 @@ describe('interface language on startup', () => {
       writeFileSync(join(dir, 's.json'), JSON.stringify({ onboarded: true }))
       expect(new SettingsStore(join(dir, 's.json'), join(dir, 'p.json'), 'en').get().uiLang).toBe('ru')
     }))
+})
+
+describe('default profile name', () => {
+  afterEach(() => setLang('en'))
+
+  it('follows the interface language while it still has any language’s default name', () => {
+    for (const stored of ['Основной', 'Main', 'Основний', '主要']) {
+      setLang('uk')
+      expect(profileName({ id: 'default', name: stored })).toBe('Основний')
+      setLang('zh')
+      expect(profileName({ id: 'default', name: stored })).toBe('主要')
+    }
+  })
+
+  it('leaves a renamed or another profile alone', () => {
+    setLang('uk')
+    expect(profileName({ id: 'default', name: 'Яндекс — Senior' })).toBe('Яндекс — Senior')
+    expect(profileName({ id: 'a1b2', name: 'Main' })).toBe('Main')
+  })
 })

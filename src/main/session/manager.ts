@@ -1,4 +1,4 @@
-import { locale, t, tk } from '@shared/i18n'
+import { locale, t, tk, tMsg } from '@shared/i18n'
 import type {
   AnswerEvent,
   AnswerKind,
@@ -57,7 +57,11 @@ interface Inflight {
 
 const CLOUD_DENIED = tk('Отправка в облако не разрешена — включите её в «Приватность» или выберите локальную модель')
 
-const off = (): ComponentStatus => ({ state: 'off', label: t('выкл.') })
+export function msgStatus(state: ComponentStatus['state'], k: string, v?: Record<string, string | number>): ComponentStatus {
+  return { state, label: tMsg(k, v), msg: { k, v } }
+}
+
+const off = (): ComponentStatus => msgStatus('off', tk('выкл.'))
 
 export function emptySnapshot(): AppSnapshot {
   return {
@@ -195,6 +199,12 @@ export class SessionManager {
   reloadKnowledge(): void {
     const chunks = this.d.db.chunksForProfile(this.d.profile().id)
     this.index = chunks.length ? new Bm25Index(chunks) : null
+  }
+
+  /** After a language switch: statuses that were built from a key get their text again. */
+  retranslateStatuses(): void {
+    for (const st of Object.values(this.snap.status)) if (st.msg) st.label = tMsg(st.msg.k, st.msg.v)
+    this.d.emit()
   }
 
   setStatus(key: keyof AppSnapshot['status'], st: ComponentStatus): void {

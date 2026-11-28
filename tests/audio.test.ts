@@ -106,7 +106,7 @@ describe('remote playback device', () => {
     expect(api.systemAudio.start).toHaveBeenCalledWith(token, 'sonar-chat')
     expect(media.getUserMedia).not.toHaveBeenCalled()
     expect(media.getDisplayMedia).not.toHaveBeenCalled()
-    expect(km.sendAudioStatus).toHaveBeenCalledWith({ source: 'remote', state: 'ok', label: 'Sonar Chat (playback)' })
+    expect(km.sendAudioStatus).toHaveBeenCalledWith({ source: 'remote', state: 'ok', k: 'Sonar Chat (playback)' })
     onNative({ token: 'another-probe', pcm: new Float32Array(320).fill(0.1).buffer })
     for (let i = 0; i < 20; i++) onNative({ token, pcm: new Float32Array(320).fill(0.1).buffer })
     await capture.stop()

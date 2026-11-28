@@ -239,9 +239,15 @@ export interface WindowSettings {
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] }
 
 export type ComponentState = 'ok' | 'off' | 'warn' | 'error' | 'busy'
+/** A status text kept as a key plus values, so the main process can translate it again when the language changes. */
+export interface StatusMsg {
+  k: string
+  v?: Record<string, string | number>
+}
 export interface ComponentStatus {
   state: ComponentState
   label: string
+  msg?: StatusMsg
 }
 
 export interface ActiveQuestion {
