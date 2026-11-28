@@ -31,11 +31,22 @@ function sources(dir: string): string[] {
 interface Scan {
   untranslated: string[]
   keys: Map<string, string>
+  eager: string[]
+}
+
+// Code that runs while the module is imported: not inside a function, and not in an instance field initializer.
+function runsAtImport(n: ts.Node): boolean {
+  for (let p = n.parent; p; p = p.parent) {
+    if (ts.isFunctionLike(p)) return false
+    if (ts.isPropertyDeclaration(p) && !p.modifiers?.some((m) => m.kind === ts.SyntaxKind.StaticKeyword)) return false
+  }
+  return true
 }
 
 function scan(): Scan {
   const untranslated: string[] = []
   const keys = new Map<string, string>()
+  const eager: string[] = []
   for (const file of sources(join(ROOT, 'src'))) {
     const rel = relative(ROOT, file).split(sep).join('/')
     const src = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
@@ -46,6 +57,8 @@ function scan(): Scan {
     }
     const visit = (n: ts.Node): void => {
       if (ts.isRegularExpressionLiteral(n)) return
+      // The language is still «en» at import time, so such a string would never follow the language switch.
+      if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 't' && runsAtImport(n)) eager.push(where(n))
       const text =
         ts.isStringLiteral(n) ||
         ts.isNoSubstitutionTemplateLiteral(n) ||
@@ -64,16 +77,20 @@ function scan(): Scan {
     }
     visit(src)
   }
-  return { untranslated, keys }
+  return { untranslated, keys, eager }
 }
 
 const placeholders = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(' ')
 
 describe('interface translations', () => {
-  const { untranslated, keys } = scan()
+  const { untranslated, keys, eager } = scan()
 
   it('wraps every Russian UI string in t() or tk()', () => {
     expect(untranslated).toEqual([])
+  })
+
+  it('never calls t() while a module is being imported (use tk() and translate on render)', () => {
+    expect(eager).toEqual([])
   })
 
   it('found the keys (guards against the scan silently matching nothing)', () => {

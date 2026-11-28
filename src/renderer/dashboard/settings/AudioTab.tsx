@@ -25,14 +25,16 @@ const ASR_OPTIONS = [
 ]
 
 // A fixed language is ~1.5× faster on CPU (spike S2, audit 2026-10-28) and never turns speech into a translation.
-export const ASR_LANG_OPTIONS = (
-  <>
-    <option value="ru">{t('Русский')}</option>
-    <option value="uk">{t('Українська')}</option>
-    <option value="en">English</option>
-    <option value="auto">{t('Смешанный — автоопределение (медленнее)')}</option>
-  </>
-)
+export function AsrLangOptions() {
+  return (
+    <>
+      <option value="ru">{t('Русский')}</option>
+      <option value="uk">{t('Українська')}</option>
+      <option value="en">English</option>
+      <option value="auto">{t('Смешанный — автоопределение (медленнее)')}</option>
+    </>
+  )
+}
 
 export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus | null; compact?: boolean }) {
   const [nvidia, setNvidia] = useState<boolean | null>(null)
@@ -262,7 +264,7 @@ export function AudioTab({ ctx, asr }: { ctx: Ctx; asr: AsrStatus | null }) {
           <label className="field">
             <span>{t('Язык речи')}</span>
             <select className="input" value={s.language} onChange={(e) => void ctx.patch({ asr: { language: e.target.value as 'auto' | Lang } })}>
-              {ASR_LANG_OPTIONS}
+              <AsrLangOptions />
             </select>
           </label>
           <label className="field">

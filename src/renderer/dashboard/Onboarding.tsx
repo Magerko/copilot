@@ -5,7 +5,7 @@ import { useAsync, useSnapshot } from '../lib/hooks'
 import { setLang, t, tk } from '@shared/i18n'
 import type { Ctx } from './App'
 import { PRESET_LABEL } from './ProfilePage'
-import { ASR_LANG_OPTIONS, AsrInstaller, DeviceSettings } from './settings/AudioTab'
+import { AsrInstaller, AsrLangOptions, DeviceSettings } from './settings/AudioTab'
 import { ModelSelect, ProviderForm, TestResult } from './settings/Providers'
 import { Toggle, UiLangSelect } from './ui'
 
@@ -108,7 +108,7 @@ function StepLang({ ctx }: { ctx: Ctx }) {
         <label className="field">
           <span>{t('Язык разговора')}</span>
           <select className="input" value={ctx.settings.asr.language} onChange={(e) => void ctx.patch({ asr: { language: e.target.value as 'auto' } })}>
-            {ASR_LANG_OPTIONS}
+            <AsrLangOptions />
           </select>
         </label>
       </div>
