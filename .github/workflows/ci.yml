@@ -11,7 +11,8 @@ permissions:
 
 jobs:
   check:
-    # The app ships for Windows, so I check there too: path handling, the csc-built loopback helper, Windows-only tests.
+    # The app ships for Windows, so I check there too: path handling and the tests of the loopback helper, which only run
+    # once loopback.exe exists (it is built below, before the tests; the script does nothing off Windows).
     strategy:
       fail-fast: false
       matrix:
@@ -27,6 +28,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - run: node scripts/build-loopback.cjs
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
