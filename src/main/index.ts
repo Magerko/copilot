@@ -893,7 +893,8 @@ app.whenReady().then(() => {
         broadcast('km:asr', st)
         emit()
       },
-      log
+      log,
+      notice: (text) => sessionMgr.notice(text)
     },
     silero,
     // whisper-server holds ~300 MB; I keep it for a quick restart, then give the memory back. This also covers a server

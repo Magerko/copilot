@@ -3,10 +3,29 @@ import type { AsrStatus, Lang, Source, TranscriptSegment } from '@shared/types'
 import type { FetchFn } from '../providers/adapter'
 import { AsrAssets, MODELS, type AsrBackend } from './assets'
 import type { SileroGate } from './silero'
-import { applyVocabulary, diagnoseWhisperFailure, isHallucination, stripTags, WhisperSidecar } from './whisper'
+import { applyVocabulary, diagnoseWhisperFailure, isHallucination, stripTags, WhisperSidecar, type WhisperResult } from './whisper'
 
 // Silero needs at least this much detected speech in a clip; below it the clip is music/noise/silence and never reaches whisper.
 const MIN_SPEECH_S = 0.2
+
+/**
+ * How long one request may take before I call the server hung. It only has to catch a hang (a stuck CUDA driver held
+ * recognition for undici's default 300 s), not slowness: turbo on CPU with language=auto ran at ~5× real time in spike S2,
+ * so a 20 s clip (the VAD maximum) gets 140 s.
+ */
+export function requestTimeoutMs(audioMs: number): number {
+  return Math.round(20_000 + 6 * audioMs)
+}
+
+// GPU builds spend 13–27 s on their first request (spike S2).
+const WARMUP_TIMEOUT_MS = 90_000
+
+/**
+ * Queued final audio above this means the transcript, and every answer built on it, is a minute or more behind the
+ * conversation. Then I drop the oldest finals: for a live copilot the current question matters more than a complete
+ * transcript of a minute ago, and without a cap the lag on a too-slow model only grows.
+ */
+export const MAX_BACKLOG_MS = 60_000
 
 export interface AsrJob {
   sessionId: string
@@ -32,6 +51,8 @@ export interface AsrEvents {
   segment(seg: TranscriptSegment): void
   status(s: AsrStatus): void
   log(kind: string, data: unknown): void
+  /** A message for the user in the live view, e.g. that recognition cannot keep up. */
+  notice?(text: string): void
 }
 
 const LANGS = new Set(['ru', 'uk', 'en'])
@@ -47,8 +68,8 @@ export interface AsrManagerOptions {
 }
 
 /**
- * I serialize work for the single whisper-server. I never drop finals; a partial is
- * superseded by any newer partial or final of the same utterance, so the queue cannot grow.
+ * I serialize work for the single whisper-server. A partial is superseded by any newer partial or final of the same
+ * utterance; finals are dropped only when their backlog exceeds MAX_BACKLOG_MS.
  */
 export class AsrManager {
   private sidecar: WhisperSidecar | null = null
@@ -58,6 +79,8 @@ export class AsrManager {
   private idleTimer: ReturnType<typeof setTimeout> | undefined
   private queue: AsrJob[] = []
   private busy = false
+  private warmup: { sc: WhisperSidecar; done: Promise<void> } | null = null
+  private dropped = 0
   private restarts = 0
   private st: AsrStatus
 
@@ -89,6 +112,7 @@ export class AsrManager {
 
   resetSession(): void {
     this.queue = []
+    this.dropped = 0
   }
 
   setDownload(d: AsrStatus['download'], error: string | null = null): void {
@@ -109,17 +133,17 @@ export class AsrManager {
 
   /** Starts whisper-server if it is not running; concurrent callers share one start. */
   ensure(): Promise<boolean> {
+    // A start in flight comes first: its process is already "running" while the model still loads and the port is closed.
+    if (this.starting) return this.starting
     if (this.sidecar?.running) {
       this.touch()
       return Promise.resolve(true)
     }
-    if (!this.starting) {
-      const p: Promise<boolean> = this.startSidecar().finally(() => {
-        if (this.starting === p) this.starting = null
-      })
-      this.starting = p
-    }
-    return this.starting
+    const p: Promise<boolean> = this.startSidecar().finally(() => {
+      if (this.starting === p) this.starting = null
+    })
+    this.starting = p
+    return p
   }
 
   private async startSidecar(): Promise<boolean> {
@@ -177,8 +201,15 @@ export class AsrManager {
         if (this.sidecar === sc && sc.running) this.restarts = 0
       }, STABLE_MS)
       this.touch()
-      // GPU builds pay 13–27 s on the first request (spike S2), so I warm it up before the user speaks.
-      void sc.transcribe(new Int16Array(16000), 'en', '').catch(() => {})
+      // GPU builds pay 13–27 s on the first request (spike S2), so I warm it up before the user speaks. Jobs wait for it
+      // instead of queueing behind it inside the server, so their own timeout does not include the warm-up.
+      this.warmup = {
+        sc,
+        done: this.request(sc, new Int16Array(16000), 'en', WARMUP_TIMEOUT_MS).then(
+          () => {},
+          () => {}
+        )
+      }
       return true
     } catch (e) {
       sc.stop()
@@ -223,7 +254,69 @@ export class AsrManager {
     }
     this.queue.push(job)
     this.queue.sort((a, b) => Number(b.final) - Number(a.final))
+    this.trimBacklog()
     void this.pump()
+  }
+
+  private trimBacklog(): void {
+    // The sort above is stable, so finals stay in arrival order at the head of the queue.
+    let finals = this.queue.filter((j) => j.final)
+    let backlogMs = finals.reduce((n, j) => n + j.pcm.length / 16, 0)
+    let dropped = 0
+    while (backlogMs > MAX_BACKLOG_MS && finals.length > 1) {
+      const old = finals[0]
+      finals = finals.slice(1)
+      this.queue.splice(this.queue.indexOf(old), 1)
+      backlogMs -= old.pcm.length / 16
+      dropped++
+      this.emit(old, '', null) // an empty final only closes the utterance's partial
+    }
+    if (!dropped) return
+    this.dropped += dropped
+    this.ev.log('asr_backlog_drop', { dropped, total: this.dropped, backlogMs: Math.round(backlogMs), model: this.cfg.model, backend: this.cfg.backend })
+    this.ev.notice?.(
+      t('Распознавание не успевает за речью, пропущено фраз: {n}. Выберите модель поменьше или движок CUDA в «Настройки → Распознавание».', {
+        n: this.dropped
+      })
+    )
+  }
+
+  /** One request with a deadline; on a timeout the server is presumed hung, so I kill and restart it. */
+  private async request(sc: WhisperSidecar, pcm: Int16Array, lang: AsrConfig['language'], timeoutMs: number): Promise<WhisperResult> {
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(), timeoutMs)
+    try {
+      return await sc.transcribe(pcm, lang, '', ctl.signal)
+    } catch (e) {
+      if (ctl.signal.aborted) this.hung(sc, timeoutMs)
+      throw e
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  private hung(sc: WhisperSidecar, timeoutMs: number): void {
+    if (this.sidecar !== sc) return
+    clearTimeout(this.stableTimer)
+    this.ev.log('asr_timeout', { timeoutMs, model: this.cfg.model, backend: this.cfg.backend, restarts: this.restarts })
+    sc.stop()
+    this.sidecar = null
+    this.st = { ...this.st, error: t('Распознавание не ответило за {s} с — перезапуск', { s: Math.round(timeoutMs / 1000) }) }
+    this.refreshStatus()
+    // Like a crash: a server that hangs again and again stops being restarted on its own; the next job still tries.
+    if (this.restarts++ < 3) void this.ensure()
+  }
+
+  /** The running server, started if needed and past its warm-up; null when there is none to ask. */
+  private async server(): Promise<WhisperSidecar | null> {
+    // A second round covers a server that hung in its warm-up and was replaced while I waited.
+    for (let round = 0; round < 2; round++) {
+      const sc = (await this.ensure()) ? this.sidecar : null
+      if (!sc) return null
+      if (this.warmup?.sc === sc) await this.warmup.done
+      if (sc.running && this.sidecar === sc) return sc
+    }
+    return null
   }
 
   private async pump(): Promise<void> {
@@ -249,14 +342,14 @@ export class AsrManager {
         }
         const lang = this.cfg.language
         // The server may have been stopped or replaced during the speech check above.
-        const sc = this.sidecar?.running ? this.sidecar : (await this.ensure()) ? this.sidecar : null
+        const sc = await this.server()
         if (!sc) {
           if (job.final) this.emit(job, '', null)
           continue
         }
         try {
           // No vocabulary in the prompt: whisper.cpp echoes the prompt on noise (phantom "Docker"/"Kubernetes").
-          const r = await sc.transcribe(job.pcm, lang, '')
+          const r = await this.request(sc, job.pcm, lang, requestTimeoutMs(job.pcm.length / 16))
           this.st = { ...this.st, lastLatencyMs: r.ms }
           if (job.final) {
             this.ev.status(this.st)

@@ -35,6 +35,16 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     'Розпізнавання зупинилося (код {code}) — перезапуск',
     '语音识别已停止（代码 {code}）— 正在重启'
   ],
+  'Распознавание не ответило за {s} с — перезапуск': [
+    'Speech recognition did not respond within {s} s — restarting',
+    'Розпізнавання не відповіло за {s} с — перезапуск',
+    '语音识别 {s} 秒内无响应 — 正在重启'
+  ],
+  'Распознавание не успевает за речью, пропущено фраз: {n}. Выберите модель поменьше или движок CUDA в «Настройки → Распознавание».': [
+    'Speech recognition cannot keep up, phrases skipped: {n}. Choose a smaller model or the CUDA engine in «Settings → Recognition».',
+    'Розпізнавання не встигає за мовленням, пропущено фраз: {n}. Виберіть меншу модель або рушій CUDA у «Налаштування → Розпізнавання».',
+    '语音识别跟不上语速，已跳过 {n} 句。请在“设置 → 语音识别”中选择更小的模型或 CUDA 引擎。'
+  ],
   'Не найден Microsoft Visual C++ Redistributable 2015–2022 (x64): без него whisper-server не запустится. Установите его с сайта Microsoft (vc_redist.x64.exe) и повторите.':
     [
       'Microsoft Visual C++ Redistributable 2015–2022 (x64) was not found: whisper-server will not start without it. Install it from Microsoft (vc_redist.x64.exe) and try again.',

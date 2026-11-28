@@ -2,10 +2,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AsrConfig, AsrManagerOptions } from '../src/main/asr/manager'
 
 // A fake whisper-server: start() resolves when the test says so (or at once with autoStart); every instance is recorded.
+// Like the real one, it is "running" from spawn on but answers only once start() has resolved.
 const servers: FakeSidecar[] = []
 let autoStart = false
+// Which requests never answer (until aborted); the warm-up is the only request of exactly 16000 samples.
+let hangs: (pcm: Int16Array) => boolean = () => false
+const isWarmup = (pcm: Int16Array) => pcm.length === 16000
 class FakeSidecar {
   stopped = false
+  spawned = false
   started = false
   crashed = false
   private release!: () => void
@@ -14,12 +19,13 @@ class FakeSidecar {
     servers.push(this)
   }
   get running() {
-    return this.started && !this.stopped && !this.crashed
+    return this.spawned && !this.stopped && !this.crashed
   }
   get recentOutput() {
     return []
   }
   async start() {
+    this.spawned = true
     if (!autoStart) await this.ready
     this.started = true
   }
@@ -33,22 +39,25 @@ class FakeSidecar {
   stop() {
     this.stopped = true
   }
-  async transcribe() {
-    if (!this.running) throw new Error('not running')
+  readonly requests: Int16Array[] = []
+  async transcribe(pcm: Int16Array, _lang: string, _prompt: string, signal?: AbortSignal) {
+    if (!this.running || !this.started) throw new Error('fetch failed')
+    this.requests.push(pcm)
+    if (hangs(pcm)) await new Promise((_, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted'))))
     return { text: 'привіт', lang: 'uk', ms: 5, noSpeech: 0, avgLogprob: 0 }
   }
 }
 
 vi.mock('../src/main/asr/whisper', async (orig) => ({ ...(await orig<object>()), WhisperSidecar: FakeSidecar }))
 
-const { AsrManager } = await import('../src/main/asr/manager')
+const { AsrManager, MAX_BACKLOG_MS, requestTimeoutMs } = await import('../src/main/asr/manager')
 
 const CFG: AsrConfig = { backend: 'cpu', model: 'small', language: 'uk', vocabulary: [], threads: 8 }
 
 function setup(opts: AsrManagerOptions = {}) {
   servers.length = 0
   const assets = { serverPath: () => '/bin/whisper-server', hasModel: () => true, modelPath: (m: string) => `/models/${m}.bin` }
-  const ev = { status: () => {}, segment: vi.fn(), log: vi.fn() }
+  const ev = { status: () => {}, segment: vi.fn(), log: vi.fn(), notice: vi.fn() }
   const mgr = new AsrManager(assets as never, (() => Promise.reject(new Error('no net'))) as never, CFG, ev, undefined, opts)
   return { mgr, ev }
 }
@@ -57,6 +66,7 @@ const job = (final = true) => ({ sessionId: 's', utteranceId: 'u', source: 'remo
 
 afterEach(() => {
   autoStart = false
+  hangs = () => false
   vi.useRealTimers()
 })
 
@@ -178,5 +188,93 @@ describe('AsrManager idle stop', () => {
     await vi.advanceTimersByTimeAsync(5000)
     expect(servers).toHaveLength(1)
     expect(ev.log).not.toHaveBeenCalledWith('asr_exit', expect.anything())
+  })
+})
+
+describe('AsrManager request timeout', () => {
+  it('kills a server that does not answer and restarts it', async () => {
+    vi.useFakeTimers()
+    autoStart = true
+    hangs = (pcm) => !isWarmup(pcm) && servers.length === 1
+    const { mgr, ev } = setup()
+    mgr.push(job())
+    await vi.advanceTimersByTimeAsync(requestTimeoutMs(100) - 100)
+    expect(servers[0].stopped).toBe(false)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(servers[0].stopped).toBe(true)
+    expect(ev.log).toHaveBeenCalledWith('asr_timeout', expect.objectContaining({ timeoutMs: requestTimeoutMs(100) }))
+    expect(ev.segment).toHaveBeenCalledWith(expect.objectContaining({ text: '', isFinal: true }))
+    expect(servers).toHaveLength(2)
+    mgr.push({ ...job(), utteranceId: 'next' })
+    await vi.advanceTimersByTimeAsync(10)
+    expect(ev.segment).toHaveBeenCalledWith(expect.objectContaining({ segmentId: 'next', text: 'привіт' }))
+    expect(mgr.status.error).toBeNull()
+  })
+
+  it('treats a hung warm-up as a hung server; the waiting job goes to the new one', async () => {
+    vi.useFakeTimers()
+    autoStart = true
+    hangs = (pcm) => isWarmup(pcm) && servers.length === 1
+    const { mgr, ev } = setup()
+    mgr.push(job())
+    await vi.advanceTimersByTimeAsync(89_000)
+    expect(ev.segment).not.toHaveBeenCalled()
+    // the job waits for the warm-up instead of queueing behind it inside the server
+    expect(servers[0].requests).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(servers[0].stopped).toBe(true)
+    expect(ev.segment).toHaveBeenCalledWith(expect.objectContaining({ text: 'привіт', isFinal: true }))
+    expect(servers[1].requests).toHaveLength(2)
+  })
+})
+
+describe('AsrManager backlog cap', () => {
+  const clip = (id: string, final = true) => ({ ...job(final), utteranceId: id, pcm: new Int16Array(160_000) }) // 10 s
+
+  it('drops the oldest finals once more than a minute of audio waits, and says so', async () => {
+    vi.useFakeTimers()
+    autoStart = true
+    hangs = (pcm) => !isWarmup(pcm) && servers.length === 1 && pcm.length === 1600
+    const { mgr, ev } = setup()
+    mgr.push(job()) // in flight and stuck, so everything after it queues up
+    await vi.advanceTimersByTimeAsync(10)
+    for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) mgr.push(clip(id))
+    mgr.push(clip('p', false)) // partials never count towards the backlog
+    expect(ev.notice).not.toHaveBeenCalled()
+    mgr.push(clip('g'))
+    expect(ev.segment).toHaveBeenCalledWith(expect.objectContaining({ segmentId: 'a', text: '', isFinal: true }))
+    expect(ev.log).toHaveBeenCalledWith('asr_backlog_drop', expect.objectContaining({ dropped: 1, total: 1, backlogMs: MAX_BACKLOG_MS }))
+    expect(ev.notice).toHaveBeenCalledTimes(1)
+    expect(ev.notice.mock.calls[0][0]).toContain('1')
+
+    await vi.advanceTimersByTimeAsync(requestTimeoutMs(100) + 1000)
+    const done = ev.segment.mock.calls.map(([s]) => s).filter((s) => s.isFinal && s.text)
+    expect(done.map((s) => s.segmentId)).toEqual(['b', 'c', 'd', 'e', 'f', 'g'])
+  })
+
+  it('starts counting skipped phrases over with a new session', async () => {
+    vi.useFakeTimers()
+    autoStart = true
+    hangs = (pcm) => !isWarmup(pcm)
+    const { mgr, ev } = setup()
+    mgr.push(job())
+    await vi.advanceTimersByTimeAsync(10)
+    for (const id of ['a', 'b', 'c', 'd', 'e', 'f', 'g']) mgr.push(clip(id))
+    mgr.resetSession()
+    for (const id of ['h', 'i', 'j', 'k', 'l', 'm', 'n']) mgr.push(clip(id))
+    expect(ev.log).toHaveBeenLastCalledWith('asr_backlog_drop', expect.objectContaining({ dropped: 1, total: 1 }))
+  })
+})
+
+describe('AsrManager jobs during a start', () => {
+  it('a job that arrives while the server is still loading waits for it', async () => {
+    const { mgr, ev } = setup()
+    void mgr.ensure()
+    mgr.push(job())
+    await new Promise((r) => setTimeout(r, 20))
+    expect(ev.segment).not.toHaveBeenCalled()
+    servers[0].finishStart()
+    await vi.waitFor(() => expect(ev.segment).toHaveBeenCalledWith(expect.objectContaining({ text: 'привіт', isFinal: true })))
+    expect(servers).toHaveLength(1)
   })
 })
