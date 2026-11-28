@@ -1,3 +1,4 @@
+import { migrateAccelerator } from '@shared/shortcuts'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import type { DeepPartial, ProviderConfig, Settings, UiLang } from '@shared/types'
 
@@ -80,6 +81,11 @@ export class SettingsStore {
     // A fresh install follows the OS language; an existing settings file without uiLang predates the choice and has always meant Russian.
     this.current = deepMerge({ ...DEFAULT_SETTINGS, uiLang: file ? 'ru' : systemLang }, file ?? undefined)
     this.providerList = readJson<ProviderConfig[]>(providersPath) ?? []
+    const migrated = Object.fromEntries(Object.entries(this.current.shortcuts).map(([a, k]) => [a, typeof k === 'string' ? migrateAccelerator(k) : k]))
+    if (JSON.stringify(migrated) !== JSON.stringify(this.current.shortcuts)) {
+      this.current = { ...this.current, shortcuts: migrated as Settings['shortcuts'] }
+      writeJson(settingsPath, this.current)
+    }
   }
 
   get(): Settings {

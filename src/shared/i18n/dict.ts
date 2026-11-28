@@ -107,6 +107,21 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   // main/audio
   'Недопустимый ID захвата': ['Invalid capture ID', 'Неприпустимий ID захоплення', '无效的捕获 ID'],
   'Недопустимое устройство вывода': ['Invalid output device', 'Неприпустимий пристрій виводу', '无效的输出设备'],
+  'Сочетание {keys} уже назначено на «{action}». Выберите другое.': [
+    '{keys} is already assigned to “{action}”. Choose another one.',
+    'Сполучення {keys} уже призначено на «{action}». Виберіть інше.',
+    '{keys} 已分配给“{action}”。请选择其他组合。'
+  ],
+  'Сочетание {keys} занято системой или другой программой, прежняя клавиша осталась. Выберите другое.': [
+    '{keys} is taken by the system or another program; the previous key is kept. Choose another one.',
+    'Сполучення {keys} зайняте системою або іншою програмою, попередню клавішу збережено. Виберіть інше.',
+    '{keys} 已被系统或其他程序占用，原来的按键保持不变。请选择其他组合。'
+  ],
+  'Сочетание {keys} нельзя использовать как глобальное, прежняя клавиша осталась. Выберите другое.': [
+    '{keys} cannot be used as a global shortcut; the previous key is kept. Choose another one.',
+    'Сполучення {keys} не можна використати як глобальне, попередню клавішу збережено. Виберіть інше.',
+    '{keys} 不能用作全局快捷键，原来的按键保持不变。请选择其他组合。'
+  ],
   'Захват отменён': ['Capture cancelled', 'Захоплення скасовано', '捕获已取消'],
   'Помощник {file} не найден. Выберите «{option}» (весь звук Windows) в настройках устройств.': [
     '{file} was not found. Choose “{option}” (all Windows audio) in the device settings.',

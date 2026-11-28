@@ -32,6 +32,7 @@ import type {
   ScreenTask,
   Settings,
   ShortcutAction,
+  ShortcutResult,
   Source
 } from '@shared/types'
 import { AsrAssets, type AsrBackend } from './asr/assets'
@@ -54,6 +55,7 @@ import { msgStatus, SessionManager } from './session/manager'
 import { Db } from './storage/db'
 import { redact, redactDeep } from './storage/redact'
 import { SecretStore } from './storage/secrets'
+import { normalizeAccelerator } from '@shared/shortcuts'
 import { SettingsStore } from './storage/settings'
 import { appIcon } from './util/png'
 import { createDashboard, createOverlay, createPicker, displayProtectionSupported, sanitizeBounds } from './windows/windows'
@@ -392,6 +394,29 @@ const SHORTCUT_ACTIONS: Record<ShortcutAction, () => void> = {
 }
 
 /** I register OS hotkeys, not a keyboard hook, so nothing can leak if the app crashes (FR-O05). */
+/** Tries the combination with Electron before it is saved: a rejected or taken one must not replace a working binding. */
+function setShortcut(action: ShortcutAction, accel: string): ShortcutResult {
+  if (!(action in SHORTCUT_ACTIONS) || typeof accel !== 'string' || !accel || accel.length > 60) return { ok: false, reason: 'invalid' }
+  const cur = s().shortcuts
+  const norm = normalizeAccelerator(accel)
+  const other = (Object.keys(cur) as ShortcutAction[]).find((a) => a !== action && cur[a] && normalizeAccelerator(cur[a]) === norm)
+  if (other) return { ok: false, reason: 'duplicate', other }
+  if (norm === normalizeAccelerator(cur[action])) return { ok: true }
+  let taken = false
+  try {
+    taken = !globalShortcut.register(accel, SHORTCUT_ACTIONS[action])
+  } catch {
+    return { ok: false, reason: 'invalid' }
+  }
+  if (taken) return { ok: false, reason: 'busy' }
+  // registerShortcuts below re-registers everything, so the trial registration goes away first.
+  globalShortcut.unregister(accel)
+  const prev = structuredClone(s())
+  settings.patch({ shortcuts: { [action]: accel } })
+  applySettings(prev)
+  return { ok: true }
+}
+
 function registerShortcuts(): void {
   globalShortcut.unregisterAll()
   shortcutConflicts.length = 0
@@ -596,6 +621,7 @@ function registerIpc(): void {
     resumable: db.lastResumable(),
     version: app.getVersion()
   }))
+  handle('km:shortcut:set', (action: ShortcutAction, accel: string) => setShortcut(action, accel))
   handle('km:settings:patch', (p: DeepPartial<Settings>) => {
     const prev = structuredClone(s())
     settings.patch(p)

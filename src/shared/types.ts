@@ -184,6 +184,7 @@ export interface KnowledgeDoc {
   createdAt: number
 }
 
+export type ShortcutResult = { ok: true } | { ok: false; reason: 'invalid' | 'busy' | 'duplicate'; other?: ShortcutAction }
 export type ShortcutAction = 'toggleOverlay' | 'toggleListen' | 'answerNow' | 'snapRegion' | 'scrollUp' | 'scrollDown' | 'expand' | 'panic'
 
 export interface OverlaySettings {

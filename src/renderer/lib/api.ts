@@ -16,6 +16,8 @@ import type {
   ScreenTask,
   SessionSummary,
   Settings,
+  ShortcutAction,
+  ShortcutResult,
   PlaybackDevice,
   SystemAudioMessage
 } from '@shared/types'
@@ -77,6 +79,7 @@ export const isMac = km.platform === 'darwin'
 export const api = {
   state: () => call<InitialState>('km:getState'),
   patchSettings: (p: DeepPartial<Settings>) => call<Settings>('km:settings:patch', p),
+  setShortcut: (action: ShortcutAction, accel: string) => call<ShortcutResult>('km:shortcut:set', action, accel),
   systemAudio: {
     devices: () => call<PlaybackDevice[]>('km:system-audio:devices'),
     start: (token: string, deviceId: string) => call<{ label: string }>('km:system-audio:start', token, deviceId),

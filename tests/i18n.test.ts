@@ -17,6 +17,7 @@ const NOT_UI = new Set([
   'src/main/context/retrieval.ts',
   'src/main/session/detector.ts',
   'src/main/session/coordinator.ts',
+  'src/shared/shortcuts.ts',
   'src/shared/i18n/dict.ts',
   'src/shared/i18n/index.ts'
 ])

@@ -1,6 +1,7 @@
 import { t, tk } from '@shared/i18n'
 import { useState } from 'react'
-import type { AppSnapshot, AsrStatus, DiagReport, ShortcutAction } from '@shared/types'
+import { SHORTCUT_LABEL } from '@shared/shortcuts'
+import type { AppSnapshot, AsrStatus, DiagReport, ShortcutAction, ShortcutResult } from '@shared/types'
 import { api } from '../../lib/api'
 import { useAsync } from '../../lib/hooks'
 import { pretty, toAccelerator } from '../../lib/keys'
@@ -159,19 +160,16 @@ function OverlayTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
   )
 }
 
-const SHORTCUT_LABEL: Record<ShortcutAction, string> = {
-  toggleOverlay: tk('Показать / скрыть подсказки'),
-  toggleListen: tk('Пауза / продолжить (или начать сессию)'),
-  answerNow: tk('Ответить сейчас'),
-  snapRegion: tk('Снимок области экрана'),
-  scrollUp: tk('Прокрутить подсказки вверх'),
-  scrollDown: tk('Прокрутить подсказки вниз'),
-  expand: tk('Развернуть / подробный ответ'),
-  panic: tk('Аварийная остановка всего')
+function shortcutProblem(accel: string, r: Exclude<ShortcutResult, { ok: true }>): string {
+  const keys = pretty(accel)
+  if (r.reason === 'duplicate' && r.other) return t('Сочетание {keys} уже назначено на «{action}». Выберите другое.', { keys, action: t(SHORTCUT_LABEL[r.other]) })
+  if (r.reason === 'busy') return t('Сочетание {keys} занято системой или другой программой, прежняя клавиша осталась. Выберите другое.', { keys })
+  return t('Сочетание {keys} нельзя использовать как глобальное, прежняя клавиша осталась. Выберите другое.', { keys })
 }
 
 function ShortcutsTab({ ctx }: { ctx: Ctx }) {
   const [rec, setRec] = useState<ShortcutAction | null>(null)
+  const [recError, setRecError] = useState<string | null>(null)
   const [diag] = useAsync(() => api.diagnostics(), [ctx.settings.shortcuts])
   const conflicts = diag?.checks.find((c) => c.id === 'shortcuts')
   return (
@@ -179,6 +177,7 @@ function ShortcutsTab({ ctx }: { ctx: Ctx }) {
       <div className="small muted">
         {t('Работают из любой программы (IDE, Zoom, OBS) и не перехватывают остальной ввод. Нажмите «Изменить», затем сочетание с Ctrl/Alt/Shift.')}
       </div>
+      {recError && <div className="banner warn small">{recError}</div>}
       {conflicts && <div className={`banner small ${conflicts.ok ? 'ok' : 'warn'}`}>{conflicts.detail}</div>}
       <div className="col" style={{ gap: 6 }}>
         {(Object.keys(SHORTCUT_LABEL) as ShortcutAction[]).map((a) => (
@@ -191,15 +190,25 @@ function ShortcutsTab({ ctx }: { ctx: Ctx }) {
                 autoFocus
                 readOnly
                 placeholder={t('Нажмите сочетание…')}
-                onBlur={() => setRec(null)}
+                onBlur={() => {
+                  setRec(null)
+                  setRecError(null)
+                }}
                 onKeyDown={(e) => {
                   e.preventDefault()
-                  if (e.key === 'Escape') return setRec(null)
-                  const acc = toAccelerator(e.nativeEvent)
-                  if (acc) {
-                    void ctx.patch({ shortcuts: { [a]: acc } })
+                  if (e.key === 'Escape') {
                     setRec(null)
+                    setRecError(null)
+                    return
                   }
+                  const acc = toAccelerator(e.nativeEvent)
+                  if (!acc) return
+                  void api.setShortcut(a, acc).then((r) => {
+                    if (r.ok) {
+                      setRec(null)
+                      setRecError(null)
+                    } else setRecError(shortcutProblem(acc, r))
+                  })
                 }}
               />
             ) : (
