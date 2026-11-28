@@ -88,7 +88,8 @@
     "electronLanguages": [
       "ru",
       "uk",
-      "en-US"
+      "en-US",
+      "zh-CN"
     ]
   },
   "license": "MIT"
