@@ -103,27 +103,23 @@ export class PreflightError extends Error {
 
 // --- real system probes -------------------------------------------------------------------------------------------
 
-const POWERSHELL = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+/** Reads `loopback.exe --cpu` output, {"avx":true,"avx2":false}; anything else means "cannot tell". */
+export function parseCpuProbe(stdout: string): [boolean, boolean] | null {
+  try {
+    const v = JSON.parse(stdout) as { avx?: unknown; avx2?: unknown }
+    return typeof v.avx === 'boolean' && typeof v.avx2 === 'boolean' ? [v.avx, v.avx2] : null
+  } catch {
+    return null
+  }
+}
 
-// IsProcessorFeaturePresent through PowerShell's Add-Type: no native addon to ship, and a locked-down PowerShell just means "unknown".
-const CPU_SCRIPT =
-  "$ProgressPreference = 'SilentlyContinue'; " +
-  '$t = Add-Type -MemberDefinition \'[DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(uint f);\' -Name Cpu -Namespace CopilotProbe -PassThru; ' +
-  '[int]$t::IsProcessorFeaturePresent(39); [int]$t::IsProcessorFeaturePresent(40)'
-
-function cpuFeatures(): Promise<[boolean, boolean] | null> {
+// I ask the C# helper I already ship (compiled on the build machine). An encoded PowerShell command compiling C# on the
+// user's machine did the same, but that is exactly the pattern Defender ASR and EDRs flag.
+function cpuFeatures(helper: string): Promise<[boolean, boolean] | null> {
+  if (!existsSync(helper)) return Promise.resolve(null)
   return new Promise((resolve) => {
-    execFile(
-      POWERSHELL,
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(CPU_SCRIPT, 'utf16le').toString('base64')],
-      { windowsHide: true, timeout: 15_000 },
-      (err, stdout) => {
-        const v = String(stdout ?? '')
-          .split(/\r?\n/)
-          .map((x) => x.trim())
-          .filter((x) => x === '0' || x === '1')
-        resolve(err || v.length !== 2 ? null : [v[0] === '1', v[1] === '1'])
-      }
+    execFile(helper, ['--cpu'], { windowsHide: true, timeout: 5000, maxBuffer: 4096, encoding: 'utf8' }, (err, stdout) =>
+      resolve(err ? null : parseCpuProbe(stdout))
     )
   })
 }
@@ -152,13 +148,14 @@ function runServerHelp(serverPath: string): Promise<{ code: number | null; outpu
   })
 }
 
-export function systemPreflightDeps(): PreflightDeps {
+/** @param helper path to loopback.exe, which also answers `--cpu`. */
+export function systemPreflightDeps(helper: string): PreflightDeps {
   return {
     platform: process.platform,
     osRelease: release(),
     system32: join(process.env.SystemRoot ?? 'C:\\Windows', 'System32'),
     exists: existsSync,
-    cpuFeatures: () => (process.platform === 'win32' ? cpuFeatures() : Promise.resolve(null)),
+    cpuFeatures: () => (process.platform === 'win32' ? cpuFeatures(helper) : Promise.resolve(null)),
     canBindLoopback,
     runServerHelp
   }

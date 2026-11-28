@@ -1,5 +1,10 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { checkEnvironment, checkServer, systemPreflightDeps, VC_DLLS, type PreflightDeps } from '../src/main/asr/preflight'
+import { checkEnvironment, checkServer, parseCpuProbe, systemPreflightDeps, VC_DLLS, type PreflightDeps } from '../src/main/asr/preflight'
+
+const helper = resolve('resources/bin/loopback.exe')
 
 function deps(o: Partial<PreflightDeps> & { files?: string[] } = {}): PreflightDeps {
   const files = new Set((o.files ?? VC_DLLS.map((f) => `C:\\Windows\\System32\\${f}`)).map((f) => f.toLowerCase()))
@@ -85,12 +90,34 @@ describe('engine test run before the model download', () => {
   })
 })
 
+describe('CPU probe output', () => {
+  it('reads the helper JSON', () => {
+    expect(parseCpuProbe('{"avx":true,"avx2":false}\r\n')).toEqual([true, false])
+  })
+
+  it('treats anything else as unknown', () => {
+    for (const out of ['', '1\r\n1', '{"avx":1,"avx2":1}', '{"avx":true}', 'Expected --list, --cpu or --capture']) expect(parseCpuProbe(out)).toBeNull()
+  })
+})
+
 describe.skipIf(process.platform !== 'win32')('real probes on this Windows machine', () => {
   it('answer without throwing', async () => {
-    const r = await checkEnvironment(systemPreflightDeps())
+    const r = await checkEnvironment(systemPreflightDeps(helper))
     expect(['ok', 'fail']).toContain(r.facts.loopbackPort)
     expect(['ok', 'fail', 'unknown']).toContain(r.facts.avx)
     // a node binary stands in for whisper-server: it understands --help and exits 0
-    expect(await checkServer(systemPreflightDeps(), process.execPath)).toEqual([])
+    expect(await checkServer(systemPreflightDeps(helper), process.execPath)).toEqual([])
+  })
+
+  it('reads AVX from the shipped helper, without PowerShell', async ({ skip }) => {
+    if (!existsSync(helper)) skip()
+    expect(execFileSync(helper, ['--cpu'], { encoding: 'utf8' }).trim()).toMatch(/^\{"avx":(true|false),"avx2":(true|false)\}$/)
+    const f = await systemPreflightDeps(helper).cpuFeatures()
+    expect(f).toEqual([expect.any(Boolean), expect.any(Boolean)])
+    if (f![1]) expect(f![0]).toBe(true)
+  })
+
+  it('answers unknown when the helper is missing', async () => {
+    expect(await systemPreflightDeps(resolve('resources/bin/missing.exe')).cpuFeatures()).toBeNull()
   })
 })

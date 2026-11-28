@@ -75,7 +75,8 @@ app.setPath('userData', existsSync(newData) ? newData : oldData)
 if (!app.requestSingleInstanceLock()) process.exit(0)
 
 const dataDir = app.getPath('userData')
-const systemAudio = new NativeLoopback(app.isPackaged ? join(process.resourcesPath, 'loopback.exe') : join(app.getAppPath(), 'resources/bin/loopback.exe'))
+const loopbackExe = app.isPackaged ? join(process.resourcesPath, 'loopback.exe') : join(app.getAppPath(), 'resources/bin/loopback.exe')
+const systemAudio = new NativeLoopback(loopbackExe)
 mkdirSync(dataDir, { recursive: true })
 
 const guard = new NetGuard()
@@ -758,7 +759,7 @@ function registerIpc(): void {
     try {
       // I check what usually breaks whisper-server (VC++ runtime, AVX, loopback port) before the large downloads,
       // instead of explaining an exit code after 160–600 MB have already been fetched.
-      const deps = systemPreflightDeps()
+      const deps = systemPreflightDeps(loopbackExe)
       const env = await checkEnvironment(deps)
       lastEnv = env.facts
       log('asr_preflight', { backend, model, facts: env.facts, issues: env.issues.map((i) => i.id) })
@@ -807,7 +808,7 @@ function registerIpc(): void {
   )
   handle('km:diagnostics:log', () => db.recentDiag(100))
   handle('km:diagnostics:report', async () => {
-    if (!lastEnv) lastEnv = (await checkEnvironment(systemPreflightDeps()).catch(() => null))?.facts ?? null
+    if (!lastEnv) lastEnv = (await checkEnvironment(systemPreflightDeps(loopbackExe)).catch(() => null))?.facts ?? null
     const st = s()
     return buildReport({
       version: app.getVersion(),

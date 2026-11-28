@@ -20,9 +20,14 @@ class Loopback
         {
             if (args.Length == 1 && args[0] == "--list")
                 Console.WriteLine(json.Serialize(Devices()));
+            else if (args.Length == 1 && args[0] == "--cpu")
+                Console.WriteLine(json.Serialize(new Dictionary<string, bool> {
+                    { "avx", IsProcessorFeaturePresent(PF_AVX_INSTRUCTIONS_AVAILABLE) },
+                    { "avx2", IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE) }
+                }));
             else if (args.Length == 2 && args[0] == "--capture")
                 Capture(args[1]);
-            else throw new ArgumentException("Expected --list or --capture <render endpoint ID>");
+            else throw new ArgumentException("Expected --list, --cpu or --capture <render endpoint ID>");
             return 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
@@ -138,6 +143,9 @@ class Loopback
     }
 
     [DllImport("ole32.dll")] static extern int PropVariantClear(ref PropVariant value);
+    // The AVX flags are reported only since Windows 10 2004; the caller does not trust a "no" on older builds.
+    const uint PF_AVX_INSTRUCTIONS_AVAILABLE = 39, PF_AVX2_INSTRUCTIONS_AVAILABLE = 40;
+    [DllImport("kernel32.dll")] static extern bool IsProcessorFeaturePresent(uint feature);
     [StructLayout(LayoutKind.Sequential, Pack = 2)] struct WaveFormat
     {
         public ushort tag, channels;
