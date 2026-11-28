@@ -108,12 +108,13 @@ class Loopback
                     Marshal.ThrowExceptionForHR(capture.GetNextPacketSize(out pending));
                     if (pending == 0)
                     {
-                        // Keep VAD progressing when a stopped player produces no loopback packets.
-                        if (clock.ElapsedMilliseconds - lastPacket >= 20)
-                        {
-                            output.Write(silence, 0, silence.Length);
-                            lastPacket = clock.ElapsedMilliseconds;
-                        }
+                        // Keep VAD progressing when a stopped player produces no loopback packets. Sleep(5) really
+                        // sleeps ~15.6 ms, so I write every 20 ms frame that is due, not one per wake-up; after a long
+                        // stall (sleep/resume) I skip ahead instead of flooding the pipe.
+                        long due = (clock.ElapsedMilliseconds - lastPacket) / 20;
+                        if (due > 25) { due = 1; lastPacket = clock.ElapsedMilliseconds - 20; }
+                        for (long i = 0; i < due; i++) output.Write(silence, 0, silence.Length);
+                        lastPacket += due * 20;
                         Thread.Sleep(5);
                         continue;
                     }
