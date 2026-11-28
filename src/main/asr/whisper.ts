@@ -1,5 +1,6 @@
 import { t } from '@shared/i18n'
 import { spawn, type ChildProcess } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:net'
 import { dirname } from 'node:path'
 import type { Lang } from '@shared/types'
@@ -142,7 +143,8 @@ export function diagnoseWhisperFailure(exitCode: number | null, lines: string[])
 
 export class WhisperSidecar {
   private proc: ChildProcess | null = null
-  private port = 0
+  // http://127.0.0.1:<port>/<secret>; every route of the server lives under the secret prefix.
+  private base = ''
   private stopping = false
   private exitCode: number | null = null
   // Last stdout/stderr lines, kept so a startup crash can be explained instead of just "завершился при запуске".
@@ -162,11 +164,15 @@ export class WhisperSidecar {
   }
 
   async start(): Promise<void> {
-    this.port = await freePort()
+    const port = await freePort()
+    // whisper-server has no auth and answers any Origin with ACAO *, so a web page or another local process could
+    // transcribe through it or crash it with /load. I put every route under a 128-bit prefix only this process knows.
+    const prefix = `/${randomBytes(16).toString('hex')}`
+    this.base = `http://127.0.0.1:${port}${prefix}`
     this.stopping = false
     this.exitCode = null
     this.tail = []
-    const args = ['-m', this.opts.modelPath, '--host', '127.0.0.1', '--port', String(this.port), '-t', String(this.opts.threads)]
+    const args = ['-m', this.opts.modelPath, '--host', '127.0.0.1', '--port', String(port), '--request-path', prefix, '-t', String(this.opts.threads)]
     this.proc = spawn(this.opts.serverPath, args, { cwd: dirname(this.opts.serverPath), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
     const onData = (b: Buffer) => {
       for (const line of b.toString('utf8').split('\n')) {
@@ -188,8 +194,10 @@ export class WhisperSidecar {
     while (Date.now() < deadline) {
       if (!this.running) throw new Error(this.startupError(t('whisper-server завершился при запуске')))
       try {
-        const r = await this.fetch(`http://127.0.0.1:${this.port}/`, { signal: AbortSignal.timeout(1000) })
-        if (r.status < 500) return
+        // The server binds only after the model has loaded. /health under the prefix also proves that the answer comes
+        // from my server and not from whoever else grabbed the port.
+        const r = await this.fetch(`${this.base}/health`, { signal: AbortSignal.timeout(1000) })
+        if (r.ok) return
       } catch {
         // server not up yet — keep polling
       }
@@ -219,7 +227,7 @@ export class WhisperSidecar {
     form.append('language', language)
     form.append('temperature', '0')
     if (prompt) form.append('prompt', prompt)
-    const res = await this.fetch(`http://127.0.0.1:${this.port}/inference`, { method: 'POST', body: form, signal })
+    const res = await this.fetch(`${this.base}/inference`, { method: 'POST', body: form, signal })
     if (!res.ok) throw new Error(`whisper HTTP ${res.status}`)
     const j = (await res.json()) as {
       text?: string
