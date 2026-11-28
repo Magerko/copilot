@@ -330,9 +330,9 @@ label.field > span {
 
 .tabs {
   display: flex;
-  gap: 2px;
+  flex-wrap: wrap;
+  gap: 0 2px;
   border-bottom: 1px solid var(--border);
-  overflow-x: auto;
 }
 .tabs button {
   border: 0;
