@@ -182,7 +182,7 @@ export function DeviceSettings({ ctx }: { ctx: Ctx }) {
           setOutputs(devices)
           setOutputError(null)
         })
-        .catch((e) => setOutputError(String(e)))
+        .catch((e) => setOutputError(e instanceof Error ? e.message : String(e)))
     }
     void navigator.mediaDevices
       .getUserMedia({ audio: true })

@@ -108,6 +108,16 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   'Недопустимый ID захвата': ['Invalid capture ID', 'Неприпустимий ID захоплення', '无效的捕获 ID'],
   'Недопустимое устройство вывода': ['Invalid output device', 'Неприпустимий пристрій виводу', '无效的输出设备'],
   'Захват отменён': ['Capture cancelled', 'Захоплення скасовано', '捕获已取消'],
+  'Помощник {file} не найден. Выберите «{option}» (весь звук Windows) в настройках устройств.': [
+    '{file} was not found. Choose “{option}” (all Windows audio) in the device settings.',
+    '{file} не знайдено. Виберіть «{option}» (увесь звук Windows) у налаштуваннях пристроїв.',
+    '未找到 {file}。请在设备设置中选择“{option}”（Windows 的全部声音）。'
+  ],
+  'Помощник {file} завершился с ошибкой. Выберите «{option}» (весь звук Windows) в настройках устройств.': [
+    '{file} failed. Choose “{option}” (all Windows audio) in the device settings.',
+    '{file} завершився з помилкою. Виберіть «{option}» (увесь звук Windows) у налаштуваннях пристроїв.',
+    '{file} 运行出错。请在设备设置中选择“{option}”（Windows 的全部声音）。'
+  ],
   'Выбранное устройство воспроизведения недоступно': [
     'The selected playback device is unavailable',
     'Вибраний пристрій відтворення недоступний',

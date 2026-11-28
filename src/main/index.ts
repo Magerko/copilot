@@ -76,7 +76,7 @@ if (!app.requestSingleInstanceLock()) process.exit(0)
 
 const dataDir = app.getPath('userData')
 const loopbackExe = app.isPackaged ? join(process.resourcesPath, 'loopback.exe') : join(app.getAppPath(), 'resources/bin/loopback.exe')
-const systemAudio = new NativeLoopback(loopbackExe)
+const systemAudio = new NativeLoopback(loopbackExe, (kind, data) => log(kind, data))
 mkdirSync(dataDir, { recursive: true })
 
 const guard = new NetGuard()
