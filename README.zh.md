@@ -42,7 +42,7 @@
 - 支持 AVX 的处理器：没有 AVX，Windows 版 whisper.cpp 无法启动。
 - Microsoft Visual C++ Redistributable 2015–2022 (x64) —— 来自 Microsoft 官网的 `vc_redist.x64.exe`。
 - 内存：应用本身空闲时约 450 MB，另加运行中的语音识别服务器（见下表）。服务器空闲 3 分钟后自动停止。
-- 磁盘：0.1.0 版安装程序为 145 MB；模型和引擎单独下载（见下表）。
+- 磁盘：0.3.0 版安装程序约 229 MB（0.1.0 版为 145 MB：自 0.2.0 起内置 Silero 语音检测器，其 ONNX 运行时包含多个平台的原生库）；模型和引擎单独下载（见下表）。
 - 可选：用于“最高”选项的 NVIDIA 显卡。whisper.cpp 的 CUDA 版本自带 CUDA 运行库，只需安装 NVIDIA 驱动。
 - 建议使用耳机：这样对方的声音不会进入您的麦克风。
 
