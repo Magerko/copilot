@@ -1,18 +1,23 @@
 name: Release
 
-# Push a tag like v0.1.0 to build the installer on a clean Windows runner and publish a GitHub Release.
+# Push a tag like v0.1.0 to build the installer on a clean Windows runner and
+# attach it to a DRAFT release. Nothing is published automatically, and an
+# existing release (draft or published) is never touched.
 on:
   push:
     tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
@@ -21,18 +26,62 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run dist
-      - name: Publish release
+      - name: Collect the files to publish
+        shell: bash
+        run: |
+          set -e
+          mkdir upload
+          cp release/*.exe release/*.blockmap upload/
+          notes="docs/release-notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$notes" ]; then cp "$notes" upload/release-notes.md; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: installer
+          path: upload/*
+          if-no-files-found: error
+
+  # The only job with write access. It runs no repository code and no
+  # third-party packages: it takes the finished files and makes the draft.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref_name }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: installer
+          path: release
+      - name: Create a draft release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
         run: |
-          set -e
+          set -euo pipefail
+          # The list endpoint, unlike `gh release view`, also returns drafts.
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.tag_name == env.TAG) | .id')
+          if [ -n "$existing" ]; then
+            echo "Release for $TAG already exists (id: $existing); leaving it untouched."
+            exit 0
+          fi
+
           exe=$(ls release/*.exe | head -1)
           sha=$(sha256sum "$exe" | awk '{print $1}')
-          ver="${GITHUB_REF_NAME#v}"
-          notes="Локальный AI-копилот для интервью и встреч (Windows). Распознавание речи на вашем ПК, ответы на вашей модели (BYOK).
+          name=$(basename "$exe")
+          if [ -f release/release-notes.md ]; then
+            cp release/release-notes.md notes.md
+            printf '\n**SHA-256** `%s`:\n`%s`\n' "$name" "$sha" >> notes.md
+          else
+            cat > notes.md <<NOTES
+          Локальный AI-копилот для интервью и встреч (Windows). Распознавание речи на вашем ПК, ответы на вашей модели (BYOK).
 
-          **Установка:** скачайте \`Copilot Setup ${ver}.exe\` и запустите.
+          **Установка:** скачайте \`$name\` и запустите.
 
           > Установщик **не подписан** сертификатом, поэтому Windows SmartScreen покажет «Неизвестный издатель».
           > Это ожидаемо для открытого проекта без платного сертификата: «Подробнее» → «Выполнить в любом случае».
@@ -40,12 +89,10 @@ jobs:
 
           **Что внутри:** раздельный захват микрофона и звука собеседника, локальная ASR (whisper.cpp), оверлей без кражи фокуса и с защитой от захвата экрана, контекст из CV/JD без выдумывания фактов, офлайн-режим, история в SQLite. Приложение не обходит прокторинг и не обещает невидимости.
 
-          **SHA-256** \`Copilot Setup ${ver}.exe\`:
-          \`${sha}\`"
-          files=(release/*.exe release/*.blockmap)
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release edit "$GITHUB_REF_NAME" --title "Copilot ${GITHUB_REF_NAME}" --notes "$notes"
-            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" --title "Copilot ${GITHUB_REF_NAME}" --notes "$notes" "${files[@]}"
+          **SHA-256** \`$name\`:
+          \`$sha\`
+          NOTES
           fi
+          gh release create "$TAG" release/*.exe release/*.blockmap \
+            --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "Copilot $TAG" --notes-file notes.md
