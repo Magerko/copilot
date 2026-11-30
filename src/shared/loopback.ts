@@ -10,3 +10,7 @@ export const LOOPBACK_REASON: Record<LoopbackFailure, string> = {
 }
 
 export const SYSTEM_FALLBACK = tk('слышен весь звук Windows, потому что {why}')
+
+export const SYSTEM_FALLBACK_NOTICE = tk(
+  'Захватывается ВЕСЬ звук Windows, а не только выбранное устройство, потому что {why}. Вместе с собеседником слышно всё остальное, что играет на компьютере.'
+)

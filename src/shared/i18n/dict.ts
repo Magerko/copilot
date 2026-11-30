@@ -1370,6 +1370,11 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     'чути весь звук Windows, бо {why}',
     '正在收听 Windows 的全部声音，因为{why}'
   ],
+  'Захватывается ВЕСЬ звук Windows, а не только выбранное устройство, потому что {why}. Вместе с собеседником слышно всё остальное, что играет на компьютере.': [
+    'ALL Windows audio is being captured, not just the selected device, because {why}. Everything else playing on this computer is heard along with the other person.',
+    'Захоплюється ВЕСЬ звук Windows, а не лише вибраний пристрій, бо {why}. Разом зі співрозмовником чути все інше, що грає на комп’ютері.',
+    '正在捕获 Windows 的全部声音，而不只是所选设备，因为{why}。除对方外，电脑上播放的其他声音也会被收进来。'
+  ],
   // renderer/lib
   'выключен в настройках': ['off in settings', 'вимкнено в налаштуваннях', '已在设置中关闭'],
   пауза: ['paused', 'пауза', '已暂停'],
