@@ -56,6 +56,18 @@ describe('the speech engine on macOS', () => {
     expect(onMac(join(root, 'bin')).serverPath('cpu')).toBe(homebrew)
   })
 
+  it('is not taken from a relative PATH entry', () => {
+    // The entries resolve against the working directory, so the server has to sit under it.
+    const rel = `zzbin-${process.pid}`
+    exe(join(process.cwd(), rel))
+    try {
+      expect(onMac(['.', rel, ''].join(delimiter)).serverPath('cpu')).toBe(homebrew)
+      expect(onMac(join(process.cwd(), rel)).serverPath('cpu')).toBe(join(process.cwd(), rel, 'whisper-server'))
+    } finally {
+      rmSync(join(process.cwd(), rel), { recursive: true, force: true })
+    }
+  })
+
   it.skipIf(process.platform === 'win32')('is not a file without the executable bit', () => {
     mkdirSync(join(root, 'bin'))
     writeFileSync(join(root, 'bin', 'whisper-server'), '', { mode: 0o644 })
