@@ -12,7 +12,8 @@ export type Decision =
   | { type: 'ignore'; reason: string }
   | { type: 'candidate'; candidate: Candidate }
   | { type: 'new'; question: QuestionEvent; superseded: QuestionEvent | null }
-  | { type: 'revise'; question: QuestionEvent }
+  /** `tail`: the end of the phrase that answer-now has cut. */
+  | { type: 'revise'; question: QuestionEvent; tail?: boolean }
   | { type: 'duplicate'; of: string }
   | { type: 'reanswer'; question: QuestionEvent }
   | { type: 'expand'; question: QuestionEvent }
@@ -37,6 +38,9 @@ export const DEFAULT_COORDINATOR: CoordinatorOptions = {
 
 // The end of a cut phrase and the start of its tail are timed by different clocks.
 const CLOCK_JITTER_MS = 300
+
+/** What may still join the active question: any of its continuations, only the tail of a cut phrase, or nothing. */
+export type Joins = 'any' | 'tail' | 'none'
 
 interface Tracked extends Utterance {
   consumed: boolean
@@ -89,7 +93,7 @@ export class QuestionCoordinator {
   }
 
   /** `hold`: the user is reading an answer, so a new question waits as a candidate instead of replacing it. */
-  onUtterance(u: Utterance, hold = false): Decision {
+  onUtterance(u: Utterance, hold = false, allow: Joins = 'any'): Decision {
     const text = u.text.trim()
     if (!text) return { type: 'ignore', reason: 'empty' }
     this.recent = this.recent.filter((r) => u.endMs - r.endMs < 60_000)
@@ -144,15 +148,16 @@ export class QuestionCoordinator {
       const open = a.status !== 'answered'
       const joins = tail || (gap >= 0 && gap <= this.opts.continuationGapMs && kind !== 'unknown')
       const full = `${a.text} ${text}`
-      if (open && joins) {
+      const revisable = open && (tail ? allow !== 'none' : allow === 'any')
+      if (revisable && joins) {
         tracked.consumed = true
-        return this.revise(a, full, u.endMs, mergeKind(a.kind, kind))
+        return { ...this.revise(a, full, u.endMs, mergeKind(a.kind, kind)), ...(tail && { tail }) }
       }
       // In practice mode my own voice soon after the answer is me reading it aloud, not more of the question.
-      if (joins && kind !== 'unknown' && u.source === 'remote') rest = full
+      if (joins && (kind !== 'unknown' || open) && u.source === 'remote') rest = full
       if (kind === 'follow_up' && confidence === 'high' && u.startMs - a.endMs <= this.opts.followUpWindowMs) {
         const full = `${a.text} → ${text}`
-        if (!open) return this.ask(full, { ...u, text: full }, a.kind, tracked, hold)
+        if (!revisable) return this.ask(full, { ...u, text: full }, a.kind, tracked, hold)
         tracked.consumed = true
         return this.revise(a, full, u.endMs, a.kind)
       }
@@ -281,7 +286,7 @@ export class QuestionCoordinator {
     return { type: 'new', question: q, superseded: prev }
   }
 
-  private revise(a: QuestionEvent, text: string, endMs: number, kind: UtteranceKind): Decision {
+  private revise(a: QuestionEvent, text: string, endMs: number, kind: UtteranceKind): Extract<Decision, { type: 'revise' }> {
     const q: QuestionEvent = { ...a, text, endMs, kind, revision: a.revision + 1, status: 'confirmed' }
     this.history = this.history.map((h) => (h.questionId === a.questionId ? q : h))
     this.activeQ = q

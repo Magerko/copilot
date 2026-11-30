@@ -684,7 +684,7 @@ describe('a question held while the answer is read, with auto-answer', () => {
     expect(active()).toBe(THREADS)
   })
 
-  it('when the answer it waited behind fails, it does not wait any more', async () => {
+  it('when the answer it waited behind fails, it gets its turn after the same time', async () => {
     const { mgr, adapter, active } = await waiting()
     const stream = adapter.stream
     adapter.stream = async function* () {
@@ -693,10 +693,12 @@ describe('a question held while the answer is read, with auto-answer', () => {
     }
     mgr.editQuestion(INDEX)
     expect(active()).toBe(INDEX)
-    // Retries included, still far from the reading time.
     for (let ms = 0; ms < 8000 && mgr.snap.answers.say?.status === 'streaming'; ms += 5) await tick(5)
+    expect(mgr.snap.answers.say?.status).toBe('error')
     adapter.stream = stream
-    await tick(100)
+    await tick(HOLD - 100)
+    expect(active()).toBe(INDEX)
+    await tick(200)
     expect(active()).toBe(THREADS)
   })
 
@@ -720,6 +722,106 @@ describe('a question held while the answer is read, with auto-answer', () => {
     heard(mgr, 'почему', 12_000, 13_000)
     await tick(10 * HOLD)
     expect(active()).toBe(GC)
+  })
+})
+
+describe('requests while the interviewer goes on talking', () => {
+  const GC = 'Как работает сборщик мусора в Java?'
+  const phrase = (i: number) => `И вот в нашем проекте мы используем много разных сервисов ${'абвгдежзик'[i % 10].repeat(5)}${i}`
+  const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
+  /** 30 phrases of 4 s with pauses of 0.5 s after GC, on the same clock as the answers. */
+  async function talk(opts: SetupOpts & { broken?: boolean; press: boolean; firstTokenMs?: number; from?: number }) {
+    const s = setup({ settleSpeech: quiet, ...opts })
+    let calls = 0
+    const stream = s.adapter.stream.bind(s.adapter)
+    s.adapter.stream = async function* (req, signal) {
+      calls++
+      if (opts.broken) throw Object.assign(new Error('HTTP 401'), { status: 401 })
+      await sleep(opts.firstTokenMs ?? 500)
+      yield* stream(req, signal)
+    }
+    s.mgr.start({ mode: 'live' })
+    s.mgr.settingsChanged()
+    heard(s.mgr, GC, 0, 2000)
+    if (opts.press) s.mgr.answerNow('say', 'hotkey')
+    await tick(0)
+    const first = calls
+    for (let i = 0; i < 30; i++) {
+      const start = (opts.from ?? 2500) + i * 4500
+      await tick(4500)
+      heard(s.mgr, phrase(i), start, start + 4000)
+      await tick(0)
+    }
+    return { ...s, first, calls: () => calls }
+  }
+
+  it('a press is answered once, whatever is said next: broken provider', async () => {
+    const { mgr, calls } = await talk({ autoAnswer: false, press: true, broken: true })
+    // say and points of the press itself
+    expect(calls()).toBe(2)
+    expect(mgr.snap.answers.say?.status).toBe('error')
+    expect(mgr.snap.activeQuestion).toMatchObject({ text: GC, revision: 1 })
+    expect(mgr.snap.candidates[0]).toMatchObject({ held: true })
+    expect(mgr.snap.candidates[0].text.startsWith(`${GC} ${phrase(0)}`)).toBe(true)
+  })
+
+  it('a press is answered once, whatever is said next: slow model', async () => {
+    const { mgr, calls } = await talk({ autoAnswer: false, press: true, firstTokenMs: 60_000 })
+    expect(calls()).toBeLessThanOrEqual(3)
+    expect(mgr.snap.activeQuestion).toMatchObject({ text: GC, revision: 1 })
+  })
+
+  it('a new question does not replace the asked one before its first word', async () => {
+    for (const [said, waits] of [
+      ['Чем отличается процесс от потока?', 'Чем отличается процесс от потока?'],
+      ['А почему именно так?', `${GC} → А почему именно так?`]
+    ]) {
+      const s = setup({ settleSpeech: quiet, autoAnswer: false, delayMs: 3000 })
+      s.mgr.start({ mode: 'live' })
+      heard(s.mgr, GC, 0, 2000)
+      s.mgr.answerNow('say', 'hotkey')
+      await tick(1000)
+      heard(s.mgr, said, 9000, 11_000)
+      await tick(60_000)
+      expect(s.mgr.snap.answers.say).toMatchObject({ status: 'done', text: `answer for ${GC}`, revision: 1 })
+      expect(s.mgr.snap.candidates).toMatchObject([{ text: waits, held: true }])
+    }
+  })
+
+  it('the tail of a cut phrase is answered once more, and only once', async () => {
+    const { mgr, calls } = await talk({ autoAnswer: false, press: true, firstTokenMs: 4600, from: 1900 })
+    expect(mgr.snap.activeQuestion).toMatchObject({ text: `${GC} ${phrase(0)}`, revision: 2 })
+    expect(calls()).toBe(3)
+    expect(mgr.snap.answers.points?.status).toBe('done')
+  })
+
+  it('the tail of a phrase whose answer failed does not ask again by itself', async () => {
+    const { mgr, calls } = await talk({ autoAnswer: false, press: true, broken: true, from: 1900 })
+    expect(calls()).toBe(2)
+    expect(mgr.snap.answers.say?.status).toBe('error')
+    mgr.answerNow('say', 'hotkey')
+    await tick(100)
+    expect(calls()).toBe(4)
+  })
+
+  it('without a press nothing is asked', async () => {
+    const { calls, mgr } = await talk({ autoAnswer: false, press: false })
+    expect(calls()).toBe(0)
+    expect(mgr.snap.candidates).toHaveLength(0)
+  })
+
+  it('auto-answer does not run away either', async () => {
+    // Three minutes of talk, every phrase of which continues the previous one.
+    const broken = await talk({ press: false, broken: true })
+    const slow = await talk({ press: false, firstTokenMs: 20_000 })
+    const fast = await talk({ press: false })
+    await tick(300_000)
+    // At most one answer (say and points) per reading time, and a few restarts of a slow one.
+    for (const s of [broken, slow, fast]) expect(s.calls()).toBeLessThanOrEqual(18)
   })
 })
 

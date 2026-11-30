@@ -133,6 +133,16 @@ describe('QuestionCoordinator', () => {
     }
   })
 
+  it('the tail of a question whose answer failed waits for the key with it, however short', () => {
+    const c = coord()
+    c.onUtterance({ source: 'remote', text: 'Как работает сборщик мусора?', startMs: 0, endMs: 2000 })
+    c.manual('hotkey')
+    c.phraseCut()
+    expect(c.onUtterance({ source: 'remote', text: 'в Java', startMs: 1900, endMs: 3000 }, false, 'none').type).toBe('candidate')
+    const m = c.manual('hotkey')
+    expect(m.type === 'new' && m.question.text).toBe('Как работает сборщик мусора? в Java')
+  })
+
   it('without a press overlapping timestamps and short texts are not merged', () => {
     for (const text of ['Как он работает в Java?', 'в Java']) {
       const c = coord()

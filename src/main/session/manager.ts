@@ -23,7 +23,7 @@ import { appError, ProviderError, toAppError } from '../providers/errors'
 import { runStream } from '../providers/runner'
 import type { Db } from '../storage/db'
 import { AnswerBoard } from './board'
-import { DEFAULT_COORDINATOR, QuestionCoordinator, type Decision } from './coordinator'
+import { DEFAULT_COORDINATOR, QuestionCoordinator, type Decision, type Joins } from './coordinator'
 import type { SpeechWait } from './settle'
 
 export interface ResolvedTarget {
@@ -60,6 +60,8 @@ interface Inflight {
 
 // Long enough to read a short answer out loud; a new question heard sooner waits for the answer key.
 const READ_HOLD_MS = 20_000
+// With auto-answer each phrase that joins a question starts its answer over; after a few the rest waits for that answer.
+const MAX_REVISIONS = 4
 // A phrase lasts 20 s at most; past this its final has been lost.
 const PHRASE_LIMIT_MS = 35_000
 
@@ -283,15 +285,22 @@ export class SessionManager {
     while (this.finals.length && this.finals[0].endMs < cutoff) this.finals.shift()
     this.snap.segments = this.finals.slice(-40)
     if (this.persist) this.d.db.addSegment(seg)
-    this.handle(this.coord.onUtterance({ source: seg.source, text: seg.text, startMs: seg.startMs, endMs: seg.endMs }, this.reading()), 'auto')
+    this.handle(this.coord.onUtterance({ source: seg.source, text: seg.text, startMs: seg.startMs, endMs: seg.endMs }, this.reading(), this.joins()), 'auto')
   }
 
   /** Without auto-answer only the user switches questions; with it, a fresh answer gets time to be read first. */
   private reading(): boolean {
     const shown = this.board.answers.say ?? this.board.answers.screen
-    if (!shown?.text) return false
-    if (!this.d.settings().autoAnswer) return true
-    return shown.status === 'done' && this.d.now() - this.answeredAt < READ_HOLD_MS
+    if (!this.d.settings().autoAnswer) return !!shown && (!!shown.text || shown.status === 'streaming')
+    return !!shown?.text && shown.status === 'done' && this.d.now() - this.answeredAt < READ_HOLD_MS
+  }
+
+  /** An answer the user has asked for is not started over by every phrase that follows, and one that failed by none at all. */
+  private joins(): Joins {
+    const shown = this.board.answers.say ?? this.board.answers.screen
+    if (!shown) return 'any'
+    if (shown.status === 'error' || shown.status === 'blocked') return 'none'
+    return this.d.settings().autoAnswer && (this.coord?.active?.revision ?? 0) < MAX_REVISIONS ? 'any' : 'tail'
   }
 
   /** I set the timer anew after anything that may change whether, when and which waiting question gets answered by itself. */
@@ -302,7 +311,7 @@ export class SessionManager {
     const shown = this.board.answers.say ?? this.board.answers.screen
     if (shown?.status === 'streaming' || [...this.inflight.values()].some((f) => f.kind !== 'points')) return
     const now = this.d.now()
-    let at = shown?.status === 'done' ? this.answeredAt + READ_HOLD_MS : now
+    let at = shown ? this.answeredAt + READ_HOLD_MS : now
     for (const [source, p] of Object.entries(this.phrases) as [Source, { startMs: number; text: string }][]) {
       if (this.coord!.mayContinueWaiting(source, p.startMs, p.text)) at = Math.max(at, this.startedAt + p.startMs + PHRASE_LIMIT_MS)
     }
@@ -430,8 +439,10 @@ export class SessionManager {
       case 'revise': {
         this.applyQuestion(dec.question)
         if (via === 'manual') this.requestedId = dec.question.questionId
-        // A question the user asked to answer stays answered when its tail arrives, even with auto-answer off.
-        const auto = via === 'manual' || s.autoAnswer || (dec.type === 'revise' && dec.question.questionId === this.requestedId)
+        // A question the user asked to answer is answered once more when the tail of its phrase arrives, even with auto-answer off.
+        const tail = dec.type === 'revise' && !!dec.tail && dec.question.questionId === this.requestedId
+        if (tail) this.requestedId = null
+        const auto = via === 'manual' || s.autoAnswer || tail
         if (auto) this.generate(dec.question, ['say', 'points'])
         else this.snap.state = 'question_confirmed'
         break
@@ -653,7 +664,6 @@ export class SessionManager {
         this.d.db.addUsage(this.d.newId(), this.persist ? q.sessionId : null, target.cfg.id, target.model, res.usage.inputTokens, res.usage.outputTokens, cost)
         this.d.outcome?.(target.cfg.id, target.model, true)
         this.finish(ev, publish)
-        if (kind !== 'points') this.answeredAt = this.d.now()
         if (kind === 'say' || kind === 'screen') this.coord?.markAnswered(q.questionId, q.revision)
         return
       } catch (e) {
@@ -692,6 +702,8 @@ export class SessionManager {
 
   private finish(ev: AnswerEvent, publish: (ev: AnswerEvent) => void): void {
     publish(ev)
+    // A failure takes the reading time as well: without it a waiting question would go to a broken provider at once.
+    if (ev.kind !== 'points' && this.board.isActive(ev.questionId, ev.revision)) this.answeredAt = this.d.now()
     if (this.persist && ev.status !== 'stale') this.d.db.upsertAnswer(ev)
     this.inflight.delete(ev.answerId)
     if (this.board.isActive(ev.questionId, ev.revision) && ![...this.inflight.values()].some((f) => f.questionId === ev.questionId)) {
