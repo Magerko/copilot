@@ -4,7 +4,7 @@ import { api, km } from '../lib/api'
 import { useSettingsFeed, useSnapshot } from '../lib/hooks'
 import { setLang, t, tk } from '@shared/i18n'
 import { pretty } from '../lib/keys'
-import { Markdown } from '../lib/md'
+import { bulletLines, Markdown, MarkdownInline } from '../lib/md'
 
 const COMPACT_MIN = 120
 const COMPACT_MAX = 440
@@ -91,11 +91,8 @@ export function Overlay() {
   const q = snap.activeQuestion
   const live = snap.partial.remote || snap.partial.user
   const errorAns = [a.say, a.points, a.deep, a.screen].find((x) => x?.status === 'error' || x?.status === 'blocked')
-  const points = (a.points?.text ?? '')
-    .split('\n')
-    .map((l) => l.replace(/^\s*[•\-*]\s*/, '').trim())
-    .filter(Boolean)
-    .slice(0, expanded ? 5 : 3)
+  const bullets = bulletLines(a.points?.text ?? '')
+  const points = bullets.slice(0, expanded ? 5 : 3)
 
   // While an answer is on screen a new question waits below it instead of replacing it.
   const next = q ? snap.candidates.findLast((c) => c.held) : snap.candidates.at(-1)
@@ -183,7 +180,11 @@ export function Overlay() {
               {!q && live && <div className="ov-q faint">{live}</div>}
               {say?.text ? (
                 <div className="ov-say">
-                  {say.kind === 'screen' ? <Markdown text={say.text} /> : say.text}
+                  {say.kind === 'screen' ? (
+                    <Markdown text={say.text} streaming={say.status === 'streaming'} />
+                  ) : (
+                    <MarkdownInline text={say.text} streaming={say.status === 'streaming'} />
+                  )}
                   {say.status === 'streaming' && <span className="caret" />}
                 </div>
               ) : q && (a.say?.status === 'streaming' || snap.state === 'generating') ? (
@@ -192,13 +193,15 @@ export function Overlay() {
               {points.length > 0 && (
                 <ul className="ov-points">
                   {points.map((p, i) => (
-                    <li key={i}>{p}</li>
+                    <li key={i}>
+                      <MarkdownInline text={p} streaming={a.points?.status === 'streaming' && i === bullets.length - 1} />
+                    </li>
                   ))}
                 </ul>
               )}
               {expanded && deep?.text && (
                 <section className="ov-deep">
-                  <Markdown text={deep.text} />
+                  <Markdown text={deep.text} streaming={deep.status === 'streaming'} />
                 </section>
               )}
               {expanded && q && !deep && (
