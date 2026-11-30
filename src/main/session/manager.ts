@@ -460,13 +460,7 @@ export class SessionManager {
   }
 
   private applyQuestion(q: QuestionEvent): void {
-    for (const [id, f] of this.inflight) {
-      if (f.questionId !== q.questionId || f.revision !== q.revision) {
-        f.ctrl.abort()
-        f.release()
-        this.inflight.delete(id)
-      }
-    }
+    this.drop((f) => f.questionId !== q.questionId || f.revision !== q.revision)
     this.board.setActive(q.questionId, q.revision)
     if (q.supersedes) this.snap.state = 'superseded'
     if (this.persist) this.d.db.upsertQuestion(q)
@@ -491,11 +485,16 @@ export class SessionManager {
   }
 
   private cancelAll(): void {
-    for (const f of this.inflight.values()) {
+    this.drop(() => true)
+  }
+
+  private drop(which: (f: Inflight) => boolean): void {
+    for (const [id, f] of this.inflight) {
+      if (!which(f)) continue
       f.ctrl.abort()
       f.release()
+      this.inflight.delete(id)
     }
-    this.inflight.clear()
   }
 
   /** Say-it first; I start points once say has its first token, so the long answer never delays the short one. */
@@ -505,6 +504,10 @@ export class SessionManager {
     screen?: { image: ChatImage | null; ocrText: string | null; task: ScreenTask; withCode: boolean; codeLang: string }
   ): void {
     const [first, ...rest] = kinds
+    // Pressed again while it is being written: a second request would only take the slot and the text from the first.
+    if (this.board.answers[first]?.status === 'streaming') return
+    // What is left of the previous answer must not take a slot from the new one.
+    this.drop((f) => kinds.includes(f.kind))
     this.snap.state = 'generating'
     void this.request(q, first, screen, () => {
       for (const k of rest) void this.request(q, k)

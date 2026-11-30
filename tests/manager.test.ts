@@ -723,6 +723,80 @@ describe('a question held while the answer is read, with auto-answer', () => {
   })
 })
 
+describe('answer-now pressed again', () => {
+  const GC = 'Как работает сборщик мусора в Java?'
+  const setupAsked = (opts: SetupOpts = {}) => {
+    const s = setup({ autoAnswer: false, settleSpeech: quiet, delayMs: 20, ...opts })
+    s.mgr.start({ mode: 'live' })
+    heard(s.mgr, GC, 0, 2000)
+    return s
+  }
+  const done = (m: SessionManager) => m.snap.answers.say?.status === 'done' && m.snap.answers.points?.status === 'done'
+
+  it('while the answer is being written keeps it and asks for nothing more', async () => {
+    const { mgr, adapter } = setupAsked()
+    for (let i = 0; i < 6; i++) {
+      mgr.answerNow('say', 'hotkey')
+      await sleep(10)
+    }
+    const { answerId } = mgr.snap.answers.say!
+    expect(mgr.snap.answers.say?.status).toBe('streaming')
+    await until(() => done(mgr))
+    expect(mgr.snap.answers.say).toMatchObject({ answerId, text: `answer for ${GC}` })
+    expect(adapter.calls).toHaveLength(2)
+    expect(mgr.snap.state).toBe('answer_ready')
+  })
+
+  it('when only the points are still being written asks for both anew, and nothing is blocked', async () => {
+    const { mgr, adapter } = setupAsked()
+    const slow = adapter.stream.bind(adapter)
+    adapter.stream = async function* (req, signal) {
+      for await (const c of slow(req, signal)) {
+        if (req.maxTokens > 300) await sleep(40)
+        yield c
+      }
+    }
+    mgr.answerNow('say', 'hotkey')
+    await until(() => mgr.snap.answers.say?.status === 'done')
+    expect(mgr.snap.answers.points?.status).toBe('streaming')
+    const { answerId } = mgr.snap.answers.say!
+    mgr.answerNow('say', 'hotkey')
+    await until(() => done(mgr))
+    expect(mgr.snap.answers.say?.answerId).not.toBe(answerId)
+    expect(adapter.calls).toHaveLength(4)
+  })
+
+  it('after a finished or a failed answer asks again', async () => {
+    const ok = setupAsked()
+    ok.mgr.answerNow('say', 'hotkey')
+    await until(() => done(ok.mgr))
+    ok.mgr.answerNow('say', 'hotkey')
+    await until(() => ok.adapter.calls.length === 4 && done(ok.mgr))
+
+    const bad = setupAsked()
+    const stream = bad.adapter.stream
+    bad.adapter.stream = async function* () {
+      yield* []
+      throw Object.assign(new Error('HTTP 401'), { status: 401 })
+    }
+    bad.mgr.answerNow('say', 'hotkey')
+    await until(() => bad.mgr.snap.answers.say?.status === 'error')
+    bad.adapter.stream = stream
+    bad.mgr.answerNow('say', 'hotkey')
+    await until(() => done(bad.mgr))
+  })
+
+  it('«more» while it is being written is not doubled either', async () => {
+    const { mgr, adapter } = setupAsked()
+    mgr.answerNow('say', 'hotkey')
+    await until(() => mgr.snap.answers.say?.status === 'done')
+    expect(mgr.snap.answers.points?.status).toBe('streaming')
+    for (let i = 0; i < 4; i++) mgr.answerNow('deep', 'manual')
+    await until(() => mgr.snap.answers.deep?.status === 'done' && done(mgr))
+    expect(adapter.calls).toHaveLength(3)
+  })
+})
+
 describe('SessionManager', () => {
   it('typed question yields say + points and settles in answer_ready', async () => {
     const { mgr } = setup()
