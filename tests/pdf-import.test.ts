@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { t } from '@shared/i18n'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { extractText } from '../src/main/context/importers'
+import { extractText } from './helpers/import'
 import { makePdf } from './helpers/make-pdf'
 
 const page = (i: number, v: string) => t('## Страница {i}\n{v}', { i, v })
@@ -61,8 +61,10 @@ describe('PDF import', () => {
 
   it('rejects a corrupted file', async () => {
     const good = makePdf({ pages: [['Hello']] })
-    await expect(extractText(await put('trunc.pdf', good.subarray(0, 60)))).rejects.toThrow()
-    await expect(extractText(await put('junk.pdf', Buffer.from('this is not a pdf at all')))).rejects.toThrow()
+    const message = t('Файл повреждён или это не PDF. Откройте его в программе просмотра и сохраните заново.')
+    await expect(extractText(await put('trunc.pdf', good.subarray(0, 60)))).rejects.toThrow(message)
+    await expect(extractText(await put('junk.pdf', Buffer.from('this is not a pdf at all')))).rejects.toThrow(message)
+    await expect(extractText(await put('zero.pdf', Buffer.alloc(0)))).rejects.toThrow(t('Файл пустой'))
   })
 
   it('rejects a password-protected file', async () => {
@@ -72,7 +74,7 @@ describe('PDF import', () => {
       (e: Error) => e
     )
     expect(err).toBeInstanceOf(Error)
-    expect(err!.message).toMatch(/password/i)
+    expect(err!.message).toBe(t('Документ защищён паролем. Откройте его, сохраните копию без пароля и импортируйте её.'))
   })
 
   it('rejects a file over 15 MB before parsing it', async () => {

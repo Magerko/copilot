@@ -3,7 +3,7 @@ import Module from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { extractText } from '../src/main/context/importers'
+import { extractText } from './helpers/import'
 import { makePdf } from './helpers/make-pdf'
 
 // pdfjs takes DOMMatrix and Path2D from @napi-rs/canvas, whose native module exists only for the platform npm ran on.

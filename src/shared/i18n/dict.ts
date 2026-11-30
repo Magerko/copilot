@@ -262,6 +262,58 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   'Достигнут лимит ${perDayUsd} в день': ['Limit of ${perDayUsd} per day reached', 'Досягнуто ліміту ${perDayUsd} на день', '已达到每天 ${perDayUsd} 的上限'],
   // main/context
   'Файл больше 15 МБ': ['The file is larger than 15 MB', 'Файл більший за 15 МБ', '文件大于 15 MB'],
+  'Файл пустой': ['The file is empty', 'Файл порожній', '文件为空'],
+  'Не удалось прочитать файл: его удалили или переместили, он занят другой программой или к нему нет доступа.': [
+    'Could not read the file: it was deleted or moved, is in use by another program, or access to it is denied.',
+    'Не вдалося прочитати файл: його видалили або перемістили, він зайнятий іншою програмою або до нього немає доступу.',
+    '无法读取文件：文件已被删除或移动、正被其他程序占用，或没有访问权限。'
+  ],
+  'В документе нет текста': ['The document has no text', 'У документі немає тексту', '文档中没有文字'],
+  'В документе нет текста. Если текст в нём на картинках, распознайте его в другой программе и добавьте кнопкой «Вставить текст».': [
+    'The document has no text. If its text is in pictures, recognize it in another program and add it with the “Paste text” button.',
+    'У документі немає тексту. Якщо текст у ньому на зображеннях, розпізнайте його в іншій програмі й додайте кнопкою «Вставити текст».',
+    '文档中没有文字。如果文字在图片中，请用其他程序识别后通过“粘贴文本”按钮添加。'
+  ],
+  'Документ защищён паролем. Откройте его, сохраните копию без пароля и импортируйте её.': [
+    'The document is protected with a password. Open it, save a copy without the password and import that copy.',
+    'Документ захищено паролем. Відкрийте його, збережіть копію без пароля та імпортуйте її.',
+    '文档受密码保护。请打开文档，另存为无密码的副本后再导入。'
+  ],
+  'Это документ с паролем или в старом формате DOC. Откройте его, сохраните как DOCX без пароля и импортируйте снова.': [
+    'This document has a password or is in the old DOC format. Open it, save it as DOCX without a password and import it again.',
+    'Це документ із паролем або в старому форматі DOC. Відкрийте його, збережіть як DOCX без пароля та імпортуйте знову.',
+    '该文档带有密码或是旧的 DOC 格式。请打开后另存为无密码的 DOCX，然后重新导入。'
+  ],
+  'В документе слишком много текста (больше {n} млн символов). Разделите его на части или импортируйте только нужное.': [
+    'The document has too much text (more than {n} million characters). Split it into parts or import only what you need.',
+    'У документі забагато тексту (понад {n} млн символів). Розділіть його на частини або імпортуйте лише потрібне.',
+    '文档文字过多（超过 {n} 百万字符）。请拆分文档或只导入需要的部分。'
+  ],
+  'Для разбора документа нужно слишком много памяти. Сохраните его заново, разделите на части или добавьте текст кнопкой «Вставить текст».': [
+    'Reading the document takes too much memory. Save it again, split it into parts or add the text with the “Paste text” button.',
+    'Для розбору документа потрібно забагато пам’яті. Збережіть його заново, розділіть на частини або додайте текст кнопкою «Вставити текст».',
+    '解析该文档需要过多内存。请重新保存、拆分文档，或通过“粘贴文本”按钮添加文字。'
+  ],
+  'Документ разбирается слишком долго, импорт остановлен. Сохраните его заново, разделите на части или добавьте текст кнопкой «Вставить текст».': [
+    'Reading the document takes too long, so the import was stopped. Save it again, split it into parts or add the text with the “Paste text” button.',
+    'Документ розбирається надто довго, імпорт зупинено. Збережіть його заново, розділіть на частини або додайте текст кнопкою «Вставити текст».',
+    '解析文档耗时过长，导入已停止。请重新保存、拆分文档，或通过“粘贴文本”按钮添加文字。'
+  ],
+  'При разборе документа произошёл сбой. Попробуйте ещё раз, сохраните документ заново или добавьте текст кнопкой «Вставить текст».': [
+    'Something failed while reading the document. Try again, save the document again or add the text with the “Paste text” button.',
+    'Під час розбору документа стався збій. Спробуйте ще раз, збережіть документ заново або додайте текст кнопкою «Вставити текст».',
+    '解析文档时出错。请重试、重新保存文档，或通过“粘贴文本”按钮添加文字。'
+  ],
+  'Файл повреждён или это не PDF. Откройте его в программе просмотра и сохраните заново.': [
+    'The file is damaged or is not a PDF. Open it in a viewer and save it again.',
+    'Файл пошкоджено або це не PDF. Відкрийте його в програмі перегляду та збережіть заново.',
+    '文件已损坏或不是 PDF。请在阅读器中打开并重新保存。'
+  ],
+  'Файл повреждён или это не DOCX. Откройте его в Word и сохраните заново.': [
+    'The file is damaged or is not a DOCX. Open it in Word and save it again.',
+    'Файл пошкоджено або це не DOCX. Відкрийте його у Word і збережіть заново.',
+    '文件已损坏或不是 DOCX。请用 Word 打开并重新保存。'
+  ],
   'Формат {ext} не поддерживается — используйте PDF, DOCX, TXT или MD': [
     'Format {ext} is not supported — use PDF, DOCX, TXT or MD',
     'Формат {ext} не підтримується — використовуйте PDF, DOCX, TXT або MD',
@@ -443,11 +495,6 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   'Нельзя удалить последний профиль': ['You cannot delete the last profile', 'Не можна видалити останній профіль', '无法删除最后一个档案'],
   'Выберите документ': ['Choose a document', 'Виберіть документ', '选择文档'],
   Документы: ['Documents', 'Документи', '文档'],
-  'В документе не найден текст (возможно, это скан — нужен OCR)': [
-    'No text found in the document (it may be a scan — OCR is needed)',
-    'У документі не знайдено тексту (можливо, це скан — потрібен OCR)',
-    '文档中未找到文字（可能是扫描件 — 需要 OCR）'
-  ],
   'загрузка {name}: {v}%': ['downloading {name}: {v}%', 'завантаження {name}: {v}%', '正在下载 {name}：{v}%'],
   'не установлено': ['not installed', 'не встановлено', '未安装'],
   'whisper {model} · локально · {ms} мс': ['whisper {model} · local · {ms} ms', 'whisper {model} · локально · {ms} мс', 'whisper {model} · 本地 · {ms} 毫秒'],

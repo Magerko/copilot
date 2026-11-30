@@ -43,7 +43,9 @@ import { AsrManager } from './asr/manager'
 import { checkEnvironment, checkServer, systemPreflightDeps, type EnvFacts } from './asr/preflight'
 import { SileroGate } from './asr/silero'
 import { BudgetManager } from './budget/budget'
-import { extractText } from './context/importers'
+import { extractInProcess } from './context/import-host'
+import { readDocument } from './context/importers'
+import { stopImports } from './context/isolate'
 import { chunkText } from './context/retrieval'
 import { runDiagnostics } from './diagnostics'
 import { exportSession } from './export'
@@ -780,8 +782,7 @@ function registerIpc(): void {
     })
     if (r.canceled || !r.filePaths[0]) return null
     const path = r.filePaths[0]
-    const text = await extractText(path)
-    if (!text.trim()) throw new Error(t('В документе не найден текст (возможно, это скан — нужен OCR)'))
+    const { text } = await readDocument(path, extractInProcess)
     const pieces = chunkText(text)
     const docId = randomUUID()
     const name = path.split(/[\\/]/).pop()!
@@ -996,6 +997,7 @@ app.on('activate', () => {
 })
 app.on('before-quit', () => {
   systemAudio.stopAll()
+  stopImports()
   quitting = true
   sessionMgr?.stop()
   asr?.stop()

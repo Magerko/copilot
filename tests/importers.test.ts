@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { extractText } from '../src/main/context/importers'
+import { extractText } from './helpers/import'
 
 const fx = (name: string) => join(__dirname, 'fixtures', name)
 

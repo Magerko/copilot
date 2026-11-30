@@ -1,0 +1,195 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { EventEmitter } from 'node:events'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import viteConfig from '../electron.vite.config'
+import type { ExtractJob } from '../src/main/context/extract'
+import { extractIsolated, stopImports, type IsolateOptions } from '../src/main/context/isolate'
+
+class Child extends EventEmitter {
+  pid: number | undefined
+  sent: unknown[] = []
+  kills = 0
+  /** Whether kill() works; a process stuck in a loop may ignore it. */
+  obeys = true
+  postMessage(m: unknown) {
+    this.sent.push(m)
+  }
+  spawned(pid = 41) {
+    this.pid = pid
+    this.emit('spawn')
+  }
+  exited(code = 1) {
+    this.pid = undefined
+    this.emit('exit', code)
+  }
+  kill() {
+    this.kills++
+    if (this.obeys) queueMicrotask(() => this.exited(15))
+    return true
+  }
+}
+
+const job: ExtractJob = { kind: 'pdf', data: new Uint8Array([1]), maxChars: 10 }
+let child: Child
+let memory: number | null
+let forced: number[]
+
+const run = (over: Partial<IsolateOptions> = {}) =>
+  extractIsolated(job, {
+    start: () => child as never,
+    memoryMb: () => memory,
+    timeoutMs: 60_000,
+    limitMb: 1024,
+    pollMs: 200,
+    graceMs: 2000,
+    forceKill: (pid) => forced.push(pid),
+    ...over
+  })
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  child = new Child()
+  memory = 100
+  forced = []
+})
+afterEach(() => {
+  expect(vi.getTimerCount(), 'no timer outlives an import').toBe(0)
+  vi.useRealTimers()
+})
+
+const settle = async (ms = 5000) => vi.advanceTimersByTimeAsync(ms)
+
+describe('the import process', () => {
+  it('gets the job once it has started, answers and is gone', async () => {
+    const p = run()
+    expect(child.sent).toEqual([])
+    child.spawned()
+    expect(child.sent).toEqual([job])
+    child.emit('message', { ok: true, pages: ['text'] })
+    expect(await p).toEqual({ ok: true, pages: ['text'] })
+    expect(child.kills).toBe(1)
+    await settle()
+    expect(forced).toEqual([])
+  })
+
+  it('is killed when it takes too long', async () => {
+    const p = run()
+    child.spawned()
+    await settle(59_999)
+    expect(child.kills).toBe(0)
+    await settle(1)
+    expect(await p).toEqual({ ok: false, reason: 'timeout' })
+    expect(child.kills).toBe(1)
+    await settle()
+  })
+
+  it('is killed when it starts only after the time is up', async () => {
+    child.obeys = false
+    const p = run()
+    await settle(60_000)
+    expect(await p).toEqual({ ok: false, reason: 'timeout' })
+    await settle()
+    expect(forced).toEqual([])
+    child.obeys = true
+    child.kills = 0
+    child.spawned()
+    expect(child.sent).toEqual([])
+    expect(child.kills).toBe(1)
+    await settle()
+  })
+
+  it('is killed when it takes too much memory', async () => {
+    const p = run()
+    child.spawned()
+    memory = 1024
+    await settle(1000)
+    expect(child.kills).toBe(0)
+    memory = 1025
+    await settle(200)
+    expect(await p).toEqual({ ok: false, reason: 'tooBig' })
+    expect(child.kills).toBe(1)
+    await settle()
+  })
+
+  it('goes on when its memory is not known', async () => {
+    memory = null
+    const p = run()
+    child.spawned()
+    await settle(1000)
+    expect(child.kills).toBe(0)
+    child.emit('message', { ok: true, pages: [] })
+    expect(await p).toEqual({ ok: true, pages: [] })
+    await settle()
+  })
+
+  it('reports a crash instead of waiting', async () => {
+    const p = run()
+    child.spawned()
+    child.exited()
+    expect(await p).toEqual({ ok: false, reason: 'crashed' })
+    expect(child.kills).toBe(0)
+  })
+
+  it('reports a V8 failure and takes the process down', async () => {
+    const p = run()
+    child.spawned()
+    child.emit('error', 'FatalError')
+    expect(await p).toEqual({ ok: false, reason: 'crashed' })
+    await settle()
+    expect(child.kills).toBe(1)
+  })
+
+  it('reports a process that cannot be started', async () => {
+    const start = () => {
+      throw new Error('no such file')
+    }
+    expect(await run({ start })).toEqual({ ok: false, reason: 'crashed' })
+  })
+
+  it('is killed the hard way when it ignores the first kill', async () => {
+    child.obeys = false
+    const p = run()
+    child.spawned(77)
+    child.emit('message', { ok: true, pages: ['x'] })
+    expect(await p).toEqual({ ok: true, pages: ['x'] })
+    await settle(1999)
+    expect(forced).toEqual([])
+    await settle(1)
+    expect(forced).toEqual([77])
+    child.exited()
+  })
+
+  it('does not outlive the app', async () => {
+    const p = run()
+    child.spawned()
+    stopImports()
+    expect(await p).toEqual({ ok: false, reason: 'crashed' })
+    expect(child.kills).toBe(1)
+    stopImports()
+    expect(child.kills).toBe(1)
+  })
+})
+
+describe('the packaged import process', () => {
+  const ROOT = join(__dirname, '..')
+
+  it('is built next to main under the name the app starts', () => {
+    const { main } = (viteConfig as unknown as (env: { mode: string }) => { main: { build: { rollupOptions: { input: Record<string, string> } } } })({
+      mode: 'production'
+    })
+    const { input } = main.build.rollupOptions
+    expect(Object.keys(input).sort()).toEqual(['import-process', 'index'])
+    expect(readFileSync(input['import-process'], 'utf8')).toContain('process.parentPort')
+    expect(readFileSync(join(ROOT, 'src/main/context/import-host.ts'), 'utf8')).toContain("join(__dirname, 'import-process.js')")
+  })
+
+  it('is the only place that loads the parsers', () => {
+    for (const f of ['index.ts', 'context/importers.ts', 'context/isolate.ts', 'context/import-host.ts']) {
+      const code = readFileSync(join(ROOT, 'src/main', f), 'utf8')
+      expect(code, f).not.toMatch(/pdfjs-dist|mammoth/)
+      expect(code, f).not.toMatch(/import \{ (?!type)[^}]*\} from '[^']*\/extract'/)
+    }
+    expect(readFileSync(join(ROOT, 'src/main/context/import-host.ts'), 'utf8')).toMatch(/import type \{[^}]*\} from '.\/extract'/)
+  })
+})

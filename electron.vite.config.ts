@@ -14,7 +14,11 @@ export default defineConfig(({ mode }) => {
       define: { __COPILOT_QA__: JSON.stringify(qa) },
       build: {
         externalizeDeps: true,
-        rollupOptions: { external: ['node:sqlite'], output: qa ? { banner: '/* copilot-qa-build */' } : {} }
+        rollupOptions: {
+          external: ['node:sqlite'],
+          input: { index: resolve(__dirname, 'src/main/index.ts'), 'import-process': resolve(__dirname, 'src/main/context/import-process.ts') },
+          output: qa ? { banner: '/* copilot-qa-build */' } : {}
+        }
       }
     },
     preload: {
