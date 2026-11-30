@@ -146,6 +146,17 @@ export function diagnoseWhisperFailure(exitCode: number | null, lines: string[],
   return null
 }
 
+function spawnFailure(e: unknown): Error {
+  const code = (e as NodeJS.ErrnoException)?.code ?? String(e)
+  const hint =
+    code === 'ENOENT'
+      ? t('файл движка не найден — установите распознавание заново')
+      : code === 'EPERM' || code === 'EACCES' || code === 'EBUSY'
+        ? t('запуск заблокирован (антивирус или права доступа) — добавьте папку приложения в исключения')
+        : t('файл движка повреждён или заблокирован антивирусом — установите распознавание заново')
+  return new Error(t('Не удалось запустить whisper-server ({code}): {hint}', { code, hint }))
+}
+
 export class WhisperSidecar {
   private proc: ChildProcess | null = null
   // http://127.0.0.1:<port>/<secret>; every route of the server lives under the secret prefix.
@@ -178,7 +189,20 @@ export class WhisperSidecar {
     this.exitCode = null
     this.tail = []
     const args = ['-m', this.opts.modelPath, '--host', '127.0.0.1', '--port', String(port), '--request-path', prefix, '-t', String(this.opts.threads)]
-    this.proc = spawn(this.opts.serverPath, args, { cwd: dirname(this.opts.serverPath), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    let failed: unknown = null
+    let proc: ChildProcess
+    try {
+      proc = spawn(this.opts.serverPath, args, { cwd: dirname(this.opts.serverPath), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    } catch (e) {
+      throw spawnFailure(e)
+    }
+    this.proc = proc
+    proc.on('error', (e) => {
+      // A process that did start reports a failed kill here as well, and that one is still running.
+      if (proc.pid !== undefined) return
+      failed = e
+      if (this.proc === proc) this.proc = null
+    })
     const onData = (b: Buffer) => {
       for (const line of b.toString('utf8').split('\n')) {
         const t = line.trim()
@@ -188,15 +212,16 @@ export class WhisperSidecar {
       }
       if (this.tail.length > 24) this.tail.splice(0, this.tail.length - 24)
     }
-    this.proc.stdout?.on('data', onData)
-    this.proc.stderr?.on('data', onData)
-    this.proc.on('exit', (code) => {
+    proc.stdout?.on('data', onData)
+    proc.stderr?.on('data', onData)
+    proc.on('exit', (code) => {
       this.exitCode = code
       this.proc = null
       if (!this.stopping) this.opts.onExit?.(code)
     })
     const deadline = Date.now() + 60_000
     while (Date.now() < deadline) {
+      if (failed) throw spawnFailure(failed)
       if (!this.running) throw new Error(this.startupError(t('whisper-server завершился при запуске')))
       try {
         // The server binds only after the model has loaded. /health under the prefix also proves that the answer comes

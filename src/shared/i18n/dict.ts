@@ -100,6 +100,21 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     'запуск заблоковано (антивірус або права доступу) — додайте папку застосунку у винятки',
     '启动被阻止（杀毒软件或权限）— 请将应用文件夹加入例外'
   ],
+  'Не удалось запустить whisper-server ({code}): {hint}': [
+    'Could not start whisper-server ({code}): {hint}',
+    'Не вдалося запустити whisper-server ({code}): {hint}',
+    '无法启动 whisper-server（{code}）：{hint}'
+  ],
+  'файл движка не найден — установите распознавание заново': [
+    'the engine file was not found — install speech recognition again',
+    'файл рушія не знайдено — установіть розпізнавання ще раз',
+    '未找到引擎文件 — 请重新安装语音识别'
+  ],
+  'файл движка повреждён или заблокирован антивирусом — установите распознавание заново': [
+    'the engine file is damaged or blocked by an antivirus — install speech recognition again',
+    'файл рушія пошкоджено або заблоковано антивірусом — установіть розпізнавання ще раз',
+    '引擎文件已损坏或被杀毒软件阻止 — 请重新安装语音识别'
+  ],
   'whisper-server завершился при запуске': ['whisper-server exited on startup', 'whisper-server завершився під час запуску', 'whisper-server 启动时退出'],
   'whisper-server не ответил за 60 с': ['whisper-server did not respond within 60 s', 'whisper-server не відповів за 60 с', 'whisper-server 60 秒内无响应'],
   ' (код {exitCode})': [' (code {exitCode})', ' (код {exitCode})', '（代码 {exitCode}）'],
