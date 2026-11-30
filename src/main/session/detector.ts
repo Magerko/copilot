@@ -46,6 +46,7 @@ const LEAD_RU =
   /^(что|чем|почему|зачем|как|когда|где|куда|откуда|какой|какая|какое|какие|каким|каких|кто|кого|сколько|расскажите|расскажи|объясните|объясни|опишите|опиши|приведите|приведи|поделитесь|сравните|можете|можешь|могли бы|есть ли|был ли|была ли|были ли|назовите|чего)(?!\p{L})/u
 const LEAD_UK =
   /^(що|чим|чому|навіщо|як|коли|де|куди|звідки|який|яка|яке|які|яким|яких|хто|кого|скільки|розкажіть|розкажи|поясніть|поясни|опишіть|опиши|наведіть|наведи|поділіться|порівняйте|можете|можеш|чи|назвіть)(?!\p{L})/u
+const LEADS = [LEAD_EN, LEAD_RU, LEAD_UK]
 const EMBEDDED_ASK =
   /\b(i('d| would) like to (know|hear)|i('m| am) curious|tell us)\b|(хотел(ось)? бы (узнать|услышать)|интересно,? (как|что|почему))|(хотів би (дізнатися|почути)|цікаво,? (як|що|чому))/
 
@@ -62,6 +63,65 @@ export function normalize(text: string): string {
     .trim()
 }
 
+// A greeting or thanks may come before a question or after it; what is left of the phrase then decides what it is.
+const THANKS = String.raw`(?:спасибо(?: большое| огромное| вам| тебе| за (?:ответ|рассказ|пояснение|уточнение))*|благодарю(?: вас)?|дякую(?: вам| тобі| за (?:відповідь|розповідь))*|thank you(?: very much| so much)?(?: for (?:that|sharing|(?:the|your) answer))?|thanks(?: a lot| so much)?(?: for (?:that|sharing|(?:the|your) answer))?)`
+const GREETING = String.raw`(?:здравствуйте|здравствуй|привет|приветствую|добрый (?:день|вечер)|доброе утро|доброго дня|приятно познакомиться|рад(?:а|ы)? знакомству|привіт|вітаю|добрий (?:день|вечір)|доброго (?:дня|ранку|вечора)|приємно познайомитися|hello|hi|hey|good (?:morning|afternoon|evening)|(?:it's |it is )?nice to meet you(?: too)?)`
+const FILLER = String.raw`(?:да|ага|ну|так(?! как)|хорошо|отлично|(?:понятно|ясно|зрозуміло)(?=[.!]|,? (?:спасибо|дякую))|окей|большое|огромное|всем|ещё раз|еще раз|коллеги|дуже|щиро|добре|гаразд|чудово|усім|колеги|yes|yeah|ok|okay|great|good|well|so|alright|right|there|everyone|again)`
+const COURTESY = new RegExp(String.raw`^(?:(?:${THANKS}|${GREETING}|${FILLER})(?!\p{L})[\s,.!;:—–-]*)+`, 'u')
+const COURTESY_WORD = new RegExp(String.raw`(?<!\p{L})(?:${THANKS}|${GREETING})(?!\p{L})`, 'u')
+const THANKS_WORD = new RegExp(String.raw`(?<!\p{L})${THANKS}(?!\p{L})`, 'u')
+const COURTESY_TAIL = new RegExp(String.raw`[\s,.!]+(?:заранее |заздалегідь )?${THANKS}(?=[\s.!?]*$)`, 'u')
+const ADDRESS = /^\p{L}+(?: \p{L}+)?\s*[,.!]\s*/u
+
+// What people ask each other around a greeting, and turns of phrase that only look like a question.
+const SOCIAL = [
+  ...HOW_ARE_YOU,
+  /\b(hear|see) (me|us|my)\b|\b(you|we) ready\b|when(ever)? you(’re|'re| are) ready|\b(shall|can|could|should) we (start|begin|move on|go on)\b|\bgood time\b|give me (a|one) (sec|second|minute|moment)|share (your|the) screen|how(’s|'s| is) (it going|everything|your day|life)|how have you been|how are things|how do you do\W*$|how was your (day|week|weekend|trip|flight)|what(’s|'s| is) up\b|\bhave a (nice|good|great|lovely)|everything (ok|okay|fine|good|alright)\W*$|^(what an?|how (nice|lovely|great|good|interesting|wonderful)) /,
+  /слыш(но|ите|ишь)(?!\p{L})|(меня|нас|экран) вид(но|ите|ишь)|вид(но|ите|ишь) (меня|нас|(мой |наш )?экран)|готов(ы|а)?( ли( вы| ты)?)?( (начать|начинать|приступить|к (интервью|собеседованию|разговору)))?[\s.?!]*$|удобно( ли)?( вам)?( сейчас)? (говорить|общаться|разговаривать)|можете( сейчас)? говорить|можем (начинать|начать|приступать)|как( у (вас|тебя))?( ваши)? (дела|жизнь|настроение|самочувствие)(?!\p{L}| со? )|как (прошли|прошёл|прошел) (выходные|день|отпуск)|(добрались|доехали)[\s.?!]*$|что нового[\s.?!]*$|вс[её] (в порядке|хорошо|нормально)[\s.?!]*$|обращаться|чем (могу|можем) помочь|^как (раз|всегда|обычно|скажете|договаривались|приятно|хорошо)(?!\p{L})|экраном/u,
+  /(чути|чуєте|чуєш)(?!\p{L})|(мене|нас|екран) видно|(видно|бачите|бачиш) (мене|нас|(мій |наш )?екран)|готов(і|ий|а)( (почати|починати|до (інтерв['’ʼ]?ю|співбесіди|розмови)))?[\s.?!]*$|зручно( вам)?( зараз)? (говорити|спілкуватися|розмовляти)|можемо (починати|почати)|як( у (вас|тебе))?( ваші)? (справи|життя|настрій)(?!\p{L}| (з|із|зі) )|як (минули|пройшли|минув|пройшов) (вихідні|день|відпустка)|(дісталися|дісталися|доїхали)[\s.?!]*$|що нового[\s.?!]*$|все (гаразд|добре|в порядку)[\s.?!]*$|звертатися|^як (раз|завжди|зазвичай|скажете|домовлялися|приємно|добре)(?!\p{L})|екраном/u
+]
+
+const ORDER =
+  /^(tell (me|us)|explain|describe|walk (me|us) through|give (me|us) an example|share|talk about|compare|define|расскажите|расскажи|объясните|объясни|опишите|опиши|приведите|приведи|поделитесь|сравните|назовите|розкажіть|розкажи|поясніть|поясни|опишіть|опиши|наведіть|наведи|поділіться|порівняйте|назвіть)(?!\p{L})/u
+// Without «?» I take only the question words that rarely start anything else: «когда будет время, посмотрю», «какой рассказ» do.
+const ASKS_ALONE =
+  /^(why|how|what|which|who|почему|зачем|как|чем|сколько|чому|навіщо|як|чим|скільки|что такое|що таке|(can|could|would|will|do|did|have|are) you|(можете|могли бы вы?|можешь) (рассказать|объяснить|описать|привести|назвать|пояснить|сравнить)|(можете|могли б ви?|можеш) (розповісти|пояснити|описати|навести|назвати|порівняти)|есть ли|чи)(?!\p{L})/u
+
+/** The question of a phrase that opens or ends with a courtesy; null when there is nothing but courtesy in it. */
+function askBesideCourtesy(t: string): string | null {
+  const lead = COURTESY.exec(t)?.[0] ?? ''
+  const opens = COURTESY_WORD.test(lead)
+  const whole = opens ? t.slice(lead.length) : t
+  const rest = whole.replace(COURTESY_TAIL, '')
+  if (!opens && rest === whole) return null
+  const thanks = THANKS_WORD.test(lead)
+  const endsQ = /\?\s*$/.test(t)
+  const asks = (phrase: string, addressed = false): string | null => {
+    const s = phrase.replace(/^(?:(?:а|и|ну|но|і|та|але|теперь|тогда|тепер|and|so|but|then|now) )+(?=\p{L})(?!если |якщо |(?:как|что|як|що) (?:насч[её]т|же|тогда|если|якщо|щодо))/u, '')
+    const n = words(s)
+    if (SOCIAL.some((r) => r.test(s))) return null
+    const question =
+      (endsQ && (n >= 3 || LEADS.some((r) => r.test(s)))) ||
+      ORDER.test(s) ||
+      CODING_ORDER.test(s) ||
+      (n >= 2 && FOLLOW_UP.some((r) => r.test(s))) ||
+      (n >= 3 && (ASKS_ALONE.test(s) || (!thanks && !addressed && /^(что (вы|ты)|що (ви|ти))(?!\p{L})/u.test(s)))) ||
+      (n >= 3 && (LI_PARTICLE.test(s) || EMBEDDED_ASK.test(s))) ||
+      SCREEN.some((r) => r.test(s))
+    return question ? s : null
+  }
+  const direct = asks(rest)
+  if (direct || !ADDRESS.test(rest)) return direct
+  // «Спасибо, понял, как это работает» is no question, unlike «Здравствуйте, Иван, как это работает».
+  const addressed = rest.replace(ADDRESS, '')
+  return endsQ || !thanks || ORDER.test(addressed) ? asks(addressed, true) : null
+}
+
+/** What a phrase is judged by: without its opener, and without a greeting that a question stands beside. */
+function essence(t: string): string {
+  return askBesideCourtesy(t) ?? stripOpener(t)
+}
+
 function words(text: string): number {
   return text.split(/\s+/).filter(Boolean).length
 }
@@ -74,8 +134,8 @@ function stripOpener(t: string): string {
 export function startsQuestion(raw: string): boolean {
   const { kind, confidence } = classify(raw)
   if (confidence !== 'high' || (kind !== 'question' && kind !== 'coding_task')) return false
-  const s = stripOpener(normalize(raw))
-  return [LEAD_EN, LEAD_RU, LEAD_UK, LI_PARTICLE, EMBEDDED_ASK, CODING_ORDER].some((r) => r.test(s))
+  const s = essence(normalize(raw))
+  return [...LEADS, LI_PARTICLE, EMBEDDED_ASK, CODING_ORDER].some((r) => r.test(s))
 }
 
 export function classify(raw: string): Classification {
@@ -83,13 +143,14 @@ export function classify(raw: string): Classification {
   const n = words(t)
   if (n === 0) return { kind: 'unknown', confidence: 'low' }
   const endsQ = /\?\s*$/.test(t)
-  const stripped = stripOpener(t)
-  if (n <= 8 && SMALL_TALK.some((r) => r.test(stripped))) return { kind: 'small_talk', confidence: 'high' }
+  const asked = askBesideCourtesy(t)
+  const stripped = asked ?? stripOpener(t)
+  if (!asked && n <= 8 && SMALL_TALK.some((r) => r.test(stripped))) return { kind: 'small_talk', confidence: 'high' }
   if (FOLLOW_UP.some((r) => r.test(stripped))) return { kind: 'follow_up', confidence: endsQ || n >= 2 ? 'high' : 'low' }
   if (SCREEN.some((r) => r.test(stripped))) return { kind: 'screen_reference', confidence: 'high' }
   if (CODING.some((r) => r.test(stripped))) return { kind: 'coding_task', confidence: 'high' }
 
-  const lead = LEAD_EN.test(stripped) || LEAD_RU.test(stripped) || LEAD_UK.test(stripped)
+  const lead = LEADS.some((r) => r.test(stripped))
   const liParticle = LI_PARTICLE.test(stripped)
   if (endsQ && n >= 3) return { kind: 'question', confidence: 'high' }
   if ((lead || liParticle) && n >= 4) return { kind: 'question', confidence: 'high' }

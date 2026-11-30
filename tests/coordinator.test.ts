@@ -98,6 +98,108 @@ describe('classify', () => {
     expect(classify(text)).toEqual({ kind: 'question', confidence: 'high' })
   })
 
+  it.each([
+    'Здравствуйте, расскажите о себе',
+    'Здравствуйте! Расскажите о себе.',
+    'Здравствуйте, Иван, расскажите о себе',
+    'здравствуйте расскажите о себе',
+    'Привет, чем ты занимаешься на работе?',
+    'Добрый день, какой у вас опыт?',
+    'Добрый день, ваш опыт с Docker?',
+    'Спасибо, а как работает индекс?',
+    'Спасибо, как работает индекс',
+    'Спасибо, Иван, расскажите об индексах',
+    'Спасибо за ответ. Что такое мьютекс?',
+    'Понятно, спасибо. А как вы тестируете API?',
+    'Большое спасибо, сколько памяти нужно Redis?',
+    'Отлично, спасибо, опишите ваш последний проект',
+    'Расскажите о себе, спасибо',
+    'Спасибо, у вас есть вопросы?',
+    'Спасибо, можете рассказать про индексы',
+    'Hello, tell me about yourself',
+    'Hello John, tell me about yourself',
+    'Hi, what is a mutex?',
+    'Good morning, where do you work now?',
+    'Thank you, how does an index work?',
+    'Thanks, can you explain garbage collection?',
+    'Great, thank you. Describe your last project.',
+    'Nice to meet you, tell me about yourself',
+    'Thanks, do you have any questions?',
+    'Добрий день, розкажіть про себе',
+    'Вітаю, чим ви займаєтесь на роботі?',
+    'Дякую, а як працює індекс?',
+    'Дякую, як працює індекс',
+    'Привіт, розкажи про свій досвід',
+    'Дякую за відповідь. Що таке Redis?',
+    'Дуже дякую, опишіть ваш останній проєкт',
+    'Дякую, чи працювали ви з Kafka',
+    'Спасибо, теперь расскажите про Kafka'
+  ])('a question beside a greeting or thanks: %s', (text) => {
+    expect(classify(text)).toEqual({ kind: 'question', confidence: 'high' })
+  })
+
+  it.each([
+    'Здравствуйте',
+    'Здравствуйте, Иван!',
+    'Здравствуйте, меня хорошо слышно?',
+    'Привет, ты меня слышишь?',
+    'Добрый день, вы готовы начать?',
+    'Добрый день, как ваши дела?',
+    'Здравствуйте, как добрались?',
+    'Здравствуйте, рад, что вы пришли',
+    'Здравствуйте, как к вам обращаться?',
+    'Привет всем, можем начинать?',
+    'Спасибо',
+    'Спасибо большое, до свидания',
+    'Спасибо, что пришли',
+    'Спасибо, что уделили нам время',
+    'Спасибо, понятно, как это работает',
+    'Спасибо, понял, как это работает',
+    'Спасибо, как раз вовремя',
+    'Спасибо, так как мы закончили раньше',
+    'Спасибо, когда будет время, посмотрю',
+    'Спасибо, какой интересный рассказ',
+    'Спасибо, всё понятно',
+    'Хорошо, спасибо',
+    'Hello everyone',
+    'Hello, can you hear me?',
+    'Hi John, nice to meet you',
+    'Good morning, are you ready to start?',
+    'Hello, how is it going?',
+    'Hello, how are things?',
+    'Hello, how was your weekend?',
+    'Thank you for coming',
+    'Thank you, have a nice day',
+    'Thanks, that was clear',
+    'Thank you, what a great answer',
+    'Thanks, give me one second',
+    'Добрий день',
+    'Добрий день, мене добре чути?',
+    'Вітаю, ви готові почати?',
+    'Привіт, як ваші справи?',
+    'Дякую, що прийшли',
+    'Дякую, все зрозуміло',
+    'Щиро дякую, гарного дня'
+  ])('only a greeting or thanks: %s', (text) => {
+    expect(classify(text)).toEqual({ kind: 'small_talk', confidence: 'high' })
+  })
+
+  it('a phrase that joins the previous question or orders code stays what it is after thanks', () => {
+    expect(classify('Спасибо, а почему именно B-tree?').kind).toBe('follow_up')
+    expect(classify('Спасибо, а если база упадёт?').kind).toBe('follow_up')
+    expect(classify('Thanks, what about replication?').kind).toBe('follow_up')
+    expect(classify('Дякую, а чому саме так?').kind).toBe('follow_up')
+    expect(classify('Большое спасибо, зачем нужен Redis?')).toEqual(classify('Зачем нужен Redis?'))
+    expect(classify('Good morning, why did you leave your job?')).toEqual(classify('Why did you leave your job?'))
+    expect(classify('Спасибо, напишите функцию разворота списка').kind).toBe('coding_task')
+    expect(classify('Привет, посмотрите на код на экране').kind).toBe('screen_reference')
+  })
+
+  it('a greeting in front of a longer question does not hide it, and of a longer courtesy does not make one', () => {
+    expect(classify('Здравствуйте, расскажите о себе и о вашем опыте работы с базами данных')).toEqual({ kind: 'question', confidence: 'high' })
+    expect(classify('Спасибо, что уделили нам время и пришли сегодня к нам на встречу').kind).toBe('statement')
+  })
+
   it('question without question word or mark is only a low-confidence candidate', () => {
     expect(classify('ваш опыт с докером?').confidence).toBe('high')
     expect(classify('ну а докер').kind).not.toBe('question')
