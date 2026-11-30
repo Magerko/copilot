@@ -404,8 +404,8 @@ describe('answer on screen while the interviewer keeps talking', () => {
     expect(adapter.calls).toHaveLength(2)
     now += 1
     heard(mgr, 'Что такое индекс в базе данных?', 40_000, 42_000)
-    await until(() => mgr.snap.answers.say?.text === 'answer for Что такое индекс в базе данных?')
-    expect(mgr.snap.candidates).toHaveLength(0)
+    await until(() => mgr.snap.answers.say?.text === `answer for ${THREADS}`)
+    expect(mgr.snap.candidates).toMatchObject([{ text: 'Что такое индекс в базе данных?' }])
   })
 
   it('with auto-answer a new question still replaces an answer that is only streaming or failed', async () => {
@@ -506,15 +506,68 @@ describe('a question held while the answer is read, with auto-answer', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('the last one is answered, with the rest of it', async () => {
+  it('those that wait are answered in turn, each read for its own time, with the rest of the last one', async () => {
     const { mgr, adapter, said } = await waiting()
     heard(mgr, INDEX, 12_000, 13_000)
     heard(mgr, 'и когда он только мешает', 14_000, 15_000)
     await tick(HOLD)
+    expect(said()).toBe(`answer for ${THREADS}`)
+    expect(mgr.snap.candidates).toMatchObject([{ text: `${INDEX} и когда он только мешает`, held: true }])
+    await tick(HOLD - 500)
+    expect(said()).toBe(`answer for ${THREADS}`)
+    await tick(1000)
     expect(said()).toBe(`answer for ${INDEX} и когда он только мешает`)
     expect(mgr.snap.candidates).toHaveLength(0)
     await tick(10 * HOLD)
-    expect(adapter.calls).toHaveLength(4)
+    expect(adapter.calls).toHaveLength(6)
+  })
+
+  it('a question heard while the next one is being answered takes its place at the end', async () => {
+    const { mgr, adapter, said, active } = await waiting()
+    heard(mgr, INDEX, 12_000, 13_000)
+    adapter.delayMs = 500
+    await tick(HOLD)
+    expect([active(), mgr.snap.answers.say?.status]).toEqual([THREADS, 'streaming'])
+    const last = 'Где вы храните секреты приложения?'
+    heard(mgr, last, 21_000, 23_000)
+    expect(active()).toBe(THREADS)
+    expect(mgr.snap.candidates.map((c) => c.text)).toEqual([INDEX, last])
+    await tick(10_000)
+    expect(said()).toBe(`answer for ${THREADS}`)
+    await tick(HOLD)
+    expect(active()).toBe(INDEX)
+    await tick(HOLD + 10_000)
+    expect(active()).toBe(last)
+    await tick(10 * HOLD)
+    expect(adapter.calls).toHaveLength(8)
+  })
+
+  it('the key answers the latest and drops the ones before it, a dismissed one gives way to the next', async () => {
+    const key = await waiting()
+    heard(key.mgr, INDEX, 12_000, 13_000)
+    key.mgr.answerNow('say', 'hotkey')
+    await tick(100)
+    expect(key.said()).toBe(`answer for ${INDEX}`)
+    expect(key.mgr.snap.candidates).toHaveLength(0)
+
+    const no = await waiting()
+    heard(no.mgr, INDEX, 12_000, 13_000)
+    no.mgr.dismissCandidate(no.mgr.snap.candidates[0].questionId)
+    await tick(10 * HOLD)
+    expect(no.active()).toBe(INDEX)
+    expect(no.adapter.calls).toHaveLength(4)
+  })
+
+  it('however many questions come, no more than one is answered per reading time', async () => {
+    const { adapter, mgr } = await waiting()
+    const before = adapter.calls.length
+    for (let i = 0; i < 24; i++) {
+      await tick(5000)
+      heard(mgr, `${'Что такое зачем нужен как устроен'.split(' ')[i % 3]} ${'абвгдежзиклм'[i % 12].repeat(6)}${i} в вашем проекте?`, 12_000 + i * 5000, 14_000 + i * 5000)
+      expect(mgr.snap.candidates.length).toBeLessThanOrEqual(3)
+    }
+    // Two minutes: say and points of one question per 20 s.
+    expect(adapter.calls.length - before).toBeLessThanOrEqual(12)
   })
 
   it('waits for the end of a phrase that continues it, and for that only', async () => {

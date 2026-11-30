@@ -301,6 +301,8 @@ export class SessionManager {
   private reading(): boolean {
     const shown = this.board.answers.say ?? this.board.answers.screen
     if (!this.d.settings().autoAnswer) return !!shown && (!!shown.text || shown.status === 'streaming')
+    // Those that wait already come first, so a new one does not drop them by opening at once.
+    if (this.coord?.waiting) return true
     return !!shown?.text && shown.status === 'done' && this.d.now() - this.answeredAt < READ_HOLD_MS
   }
 

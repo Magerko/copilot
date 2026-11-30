@@ -438,6 +438,41 @@ describe('QuestionCoordinator', () => {
       expect(next.type === 'new' && next.question.text).toBe('Что такое индекс в базе данных? У нас сейчас большая база')
     })
 
+    it('those that wait are taken in turn, at most three of them', () => {
+      const c = answered()
+      const qs = [THREADS, 'Что такое индекс в базе данных?', 'Где вы храните секреты приложения?', 'Когда вы начали работать в компании?', 'Сколько человек было в вашей команде?']
+      qs.slice(0, 3).forEach((q, i) => c.onUtterance(say(q, 10_000 * (i + 1), 10_000 * (i + 1) + 2000), true))
+      expect(c.waiting?.text).toBe(qs[0])
+      c.confirmCandidate(c.waiting!.questionId, 'auto')
+      expect(c.waiting?.text).toBe(qs[1])
+      expect(c.candidates.map((x) => x.text)).toEqual(qs.slice(1, 3))
+      // No room: a possible question goes first, then the oldest of those that wait.
+      c.onUtterance(say('а докер?', 50_000, 51_000), true)
+      c.onUtterance(say(qs[3], 60_000, 62_000), true)
+      c.onUtterance(say(qs[4], 70_000, 72_000), true)
+      expect(c.candidates.map((x) => x.text)).toEqual(qs.slice(2))
+      expect(c.candidates.every((x) => x.held)).toBe(true)
+      const m = c.manual('hotkey')
+      expect(m.type === 'new' && m.question.text).toBe(qs[4])
+      expect(c.candidates).toHaveLength(0)
+    })
+
+    it('a possible question does not push out one that waits', () => {
+      const c = answered()
+      c.onUtterance(say(THREADS, 10_000, 12_000), true)
+      for (const [i, text] of ['а докер?', 'а кубер?', 'редис?', 'кафка?'].entries()) c.onUtterance(say(text, 20_000 + i * 10_000, 21_000 + i * 10_000), true)
+      expect(c.candidates).toHaveLength(3)
+      expect(c.waiting?.text).toBe(THREADS)
+    })
+
+    it('a phrase may only continue the latest of those that wait', () => {
+      const c = answered()
+      c.onUtterance(say(THREADS, 10_000, 12_000), true)
+      expect(c.mayContinueWaiting('remote', 13_000, 'и')).toBe(true)
+      c.onUtterance(say('Что такое индекс в базе данных?', 20_000, 22_000), true)
+      expect(c.mayContinueWaiting('remote', 23_000, 'и')).toBe(false)
+    })
+
     it('a dismissed question stays dismissed for the answer key', () => {
       const c = answered()
       c.onUtterance(say(THREADS, 10_000, 12_000), true)
