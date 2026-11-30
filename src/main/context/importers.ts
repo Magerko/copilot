@@ -36,30 +36,30 @@ async function extractPdf(data: Buffer): Promise<string> {
   const task = pdfjs.getDocument({ data: new Uint8Array(data), useSystemFonts: true } as never)
   const pages: string[] = []
   try {
-  const doc = await task.promise
-  for (let i = 1; i <= doc.numPages; i++) {
-    const page = await doc.getPage(i)
-    const content = await page.getTextContent()
-    let line = ''
-    let lastY: number | null = null
-    const lines: string[] = []
-    for (const item of content.items as { str?: string; transform?: number[]; hasEOL?: boolean }[]) {
-      if (typeof item.str !== 'string') continue
-      const y = item.transform?.[5] ?? null
-      if (lastY !== null && y !== null && Math.abs(y - lastY) > 2) {
-        lines.push(line.trim())
-        line = ''
+    const doc = await task.promise
+    for (let i = 1; i <= doc.numPages; i++) {
+      const page = await doc.getPage(i)
+      const content = await page.getTextContent()
+      let line = ''
+      let lastY: number | null = null
+      const lines: string[] = []
+      for (const item of content.items as { str?: string; transform?: number[]; hasEOL?: boolean }[]) {
+        if (typeof item.str !== 'string') continue
+        const y = item.transform?.[5] ?? null
+        if (lastY !== null && y !== null && Math.abs(y - lastY) > 2) {
+          lines.push(line.trim())
+          line = ''
+        }
+        line += item.str
+        if (item.hasEOL) {
+          lines.push(line.trim())
+          line = ''
+        }
+        lastY = y
       }
-      line += item.str
-      if (item.hasEOL) {
-        lines.push(line.trim())
-        line = ''
-      }
-      lastY = y
+      if (line.trim()) lines.push(line.trim())
+      pages.push(t('## Страница {i}\n{v}', { i, v: lines.filter(Boolean).join('\n') }))
     }
-    if (line.trim()) lines.push(line.trim())
-    pages.push(t('## Страница {i}\n{v}', { i, v: lines.filter(Boolean).join('\n') }))
-  }
   } finally {
     await task.destroy()
   }
