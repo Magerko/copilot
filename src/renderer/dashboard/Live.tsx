@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { AnswerEvent, AppSnapshot } from '@shared/types'
 import { api } from '../lib/api'
 import { t } from '@shared/i18n'
+import { SYSTEM_FALLBACK } from '@shared/loopback'
 import { Markdown, MarkdownInline } from '../lib/md'
 import type { Ctx } from './App'
 import { pretty } from '../lib/keys'
@@ -139,6 +140,9 @@ export function Live({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
                 {t('Продолжить сверх лимита')}
               </button>
             </div>
+          )}
+          {snap.sessionId && snap.status.system.msg?.k === SYSTEM_FALLBACK && (
+            <div className="banner warn small">{t('Звук собеседника: {label}', { label: snap.status.system.label })}</div>
           )}
           {snap.notice && <div className="banner small">{snap.notice}</div>}
           {snap.candidates.map((c) => (

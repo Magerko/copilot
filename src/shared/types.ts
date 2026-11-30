@@ -3,10 +3,15 @@ export interface PlaybackDevice {
   id: string
   label: string
 }
+/** Why a selected playback device is not captured: it is gone or busy, or the capture helper itself does not work. */
+export type LoopbackFailure = 'device' | HelperFailure
+export type HelperFailure = 'helper_missing' | 'helper_failed' | 'helper_timeout'
+// A value, not an error: an error loses everything but its text on the way through the context bridge.
+export type SystemAudioStart = { label: string } | { failed: LoopbackFailure }
 export interface SystemAudioMessage {
   token: string
   pcm?: ArrayBuffer
-  error?: string
+  failed?: LoopbackFailure
 }
 export type Lang = 'ru' | 'uk' | 'en'
 // The interface language; speech recognition and answers stay limited to Lang.

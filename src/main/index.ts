@@ -37,6 +37,7 @@ import type {
 } from '@shared/types'
 import { AsrAssets, type AsrBackend } from './asr/assets'
 import { NativeLoopback } from './audio/loopback'
+import { SYSTEM_FALLBACK } from '@shared/loopback'
 import { AsrManager } from './asr/manager'
 import { checkEnvironment, checkServer, systemPreflightDeps, type EnvFacts } from './asr/preflight'
 import { SileroGate } from './asr/silero'
@@ -611,7 +612,7 @@ function registerIpc(): void {
             ? await systemAudio.devices()
             : action === 'stop'
               ? await systemAudio.stop(token)
-              : await systemAudio.start(token, deviceId, (message) => {
+              : await systemAudio.tryStart(token, deviceId, (message) => {
                   if (!event.sender.isDestroyed()) event.sender.send('km:system-audio', message)
                 })
         return { ok: true, value }
@@ -708,6 +709,7 @@ function registerIpc(): void {
   ipcMain.on('km:audio-status', (_e, m: { source: Source; state: 'ok' | 'off' | 'warn' | 'error'; k: string; v?: Record<string, string | number> }) => {
     sessionMgr.setStatus(m.source === 'user' ? 'mic' : 'system', msgStatus(m.state, String(m.k).slice(0, 400), m.v && typeof m.v === 'object' ? m.v : undefined))
     if (m.state === 'error') log('audio_error', m)
+    else if (m.k === SYSTEM_FALLBACK) log('audio_fallback', m)
   })
 
   handle('km:overlay:toggle', () => toggleOverlay())

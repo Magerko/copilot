@@ -21,7 +21,7 @@ export interface ReportInput {
 }
 
 // Only technical events: these kinds never carry transcripts, answers or document text.
-const KINDS = /^(asr_|audio_error|uncaught|unhandled|display_media_fail|shortcut_conflicts)/
+const KINDS = /^(asr_|audio_error|audio_fallback|loopback_|uncaught|unhandled|display_media_fail|shortcut_conflicts)/
 
 /** Plain-text report for an issue: versions, hardware, ASR state, recent technical events. Keys and the home path are masked. */
 export function buildReport(r: ReportInput): string {

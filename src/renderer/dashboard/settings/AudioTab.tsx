@@ -1,4 +1,5 @@
 import { t, tk } from '@shared/i18n'
+import { LOOPBACK_REASON } from '@shared/loopback'
 import { useEffect, useState } from 'react'
 import type { AsrPreflightIssue, AsrStatus, EndOfSpeech, Lang, PlaybackDevice, Source } from '@shared/types'
 import { api } from '../../lib/api'
@@ -134,8 +135,8 @@ function Probe({ source, deviceId }: { source: Source; deviceId: string | null }
     setBusy(true)
     setVerdict(null)
     try {
-      const max = await probeLevel(source, deviceId, 4000, setLevel)
-      setVerdict(
+      const { max, fallback } = await probeLevel(source, deviceId, 4000, setLevel)
+      const heard =
         max > 0.02
           ? t('Сигнал есть — всё слышно.')
           : max > 0.004
@@ -143,7 +144,7 @@ function Probe({ source, deviceId }: { source: Source; deviceId: string | null }
             : source === 'user'
               ? t('Тишина. Проверьте выбранный микрофон и его громкость в Windows.')
               : t('Тишина. Включите звук в звонке/видео во время проверки.')
-      )
+      setVerdict(fallback ? `${t('Проверен весь звук Windows: {why}.', { why: t(LOOPBACK_REASON[fallback]) })} ${heard}` : heard)
     } catch (e) {
       setVerdict(t('Ошибка: {message}', { message: (e as Error).message }))
     } finally {
@@ -225,7 +226,7 @@ export function DeviceSettings({ ctx }: { ctx: Ctx }) {
           <select className="input" value={a.systemDeviceId ?? ''} onChange={(e) => void ctx.patch({ audio: { systemDeviceId: e.target.value || null } })}>
             <option value="">{t('Автоматически — системный звук')}</option>
             {a.systemDeviceId && !outputs.some((m) => m.id === a.systemDeviceId) && (
-              <option value={a.systemDeviceId}>{t('Выбранное устройство недоступно')}</option>
+              <option value={a.systemDeviceId}>{outputError ? t('Выбранное устройство (список не получен)') : t('Выбранное устройство недоступно')}</option>
             )}
             {outputs.map((m) => (
               <option key={m.id} value={m.id}>
@@ -234,7 +235,18 @@ export function DeviceSettings({ ctx }: { ctx: Ctx }) {
             ))}
           </select>
         </label>
-        <ErrorText text={outputError} />
+        <ErrorText text={outputError && t('Список устройств не получен: {why}', { why: outputError })} />
+        {a.systemDeviceId && (
+          <div className="small muted">
+            {outputError
+              ? t(
+                  'Если сессия начнётся сейчас, вместо выбранного устройства будет слышен весь звук Windows. Выбор сохранён: каждая новая сессия сначала пробует его.'
+                )
+              : t(
+                  'Если помощник loopback.exe не заработает, вместо выбранного устройства будет слышен весь звук Windows, и статус об этом скажет. Если устройство отключено, приложение ждёт его.'
+                )}
+          </div>
+        )}
         <div className="small muted">
           {t(
             '«Автоматически» — весь звук Windows, как раньше. Отдельное устройство полезно, если звонок идёт в другие наушники или в канал виртуального микшера (например, Chat в SteelSeries Sonar). Выбор применяется при запуске новой сессии.'

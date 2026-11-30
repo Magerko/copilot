@@ -1,11 +1,13 @@
 import { t } from '@shared/i18n'
+import { LOOPBACK_REASON } from '@shared/loopback'
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { basename } from 'node:path'
 import { promisify } from 'node:util'
-import type { PlaybackDevice, SystemAudioMessage } from '@shared/types'
+import type { LoopbackFailure, PlaybackDevice, SystemAudioMessage, SystemAudioStart } from '@shared/types'
 
 const exec = promisify(execFile)
 const FRAME_BYTES = 320 * 4
+// DEVICE_EXIT in resources/loopback.cs.
+const DEVICE_EXIT = 3
 
 // WHATWG labels for the OEM code pages a Windows console may use; the rest are close enough to windows-1252.
 const OEM_LABELS: Record<number, string> = { 866: 'ibm866', 1251: 'windows-1251', 936: 'gbk', 65001: 'utf-8' }
@@ -32,37 +34,55 @@ export function scrubPaths(text: string): string {
   return text.replace(/[A-Za-z]:\\[^\r\n"'<>|*?]*[\\/]([^\\/\r\n"'<>|*?\s]+)/g, '$1')
 }
 
+export class LoopbackError extends Error {
+  constructor(readonly failed: LoopbackFailure) {
+    super(t(LOOPBACK_REASON[failed]))
+  }
+}
+
 export class NativeLoopback {
   private streams = new Map<string, ChildProcessWithoutNullStreams>()
   private version = 0
 
   constructor(
     private helper: string,
-    private log: (kind: string, data: unknown) => void = () => {}
+    private log: (kind: string, data: unknown) => void = () => {},
+    private readyMs = 5000
   ) {}
 
-  /** The user gets the file name and a short reason; the raw output goes to the log with paths scrubbed. */
-  private async helperError(e: unknown): Promise<Error> {
-    const err = e as { code?: string | number; stderr?: unknown }
+  /** The user gets a short reason; the raw output goes to the log with paths scrubbed. */
+  private async helperError(e: unknown): Promise<LoopbackError> {
+    const err = e as { code?: string | number | null; killed?: boolean; stderr?: unknown }
     const raw = err.stderr instanceof Uint8Array ? err.stderr : undefined
-    const detail = raw?.length ? scrubPaths(decodeConsole(raw, await oemCodePage())).trim().slice(0, 500) : undefined
-    this.log('loopback_helper_failed', { code: err.code ?? null, detail })
-    const file = basename(this.helper)
-    const option = t('Автоматически — системный звук')
-    return new Error(
-      err.code === 'ENOENT'
-        ? t('Помощник {file} не найден. Выберите «{option}» (весь звук Windows) в настройках устройств.', { file, option })
-        : t('Помощник {file} завершился с ошибкой. Выберите «{option}» (весь звук Windows) в настройках устройств.', { file, option })
-    )
+    const detail = raw?.length
+      ? scrubPaths(decodeConsole(raw, await oemCodePage()))
+          .trim()
+          .slice(0, 500)
+      : undefined
+    const failed = err.code === DEVICE_EXIT ? 'device' : err.code === 'ENOENT' ? 'helper_missing' : err.killed ? 'helper_timeout' : 'helper_failed'
+    this.log('loopback_helper_failed', { failed, code: err.code ?? null, detail })
+    return new LoopbackError(failed)
   }
 
   async devices(): Promise<PlaybackDevice[]> {
     if (process.platform !== 'win32') return []
     try {
       const { stdout } = await exec(this.helper, ['--list'], { windowsHide: true, timeout: 5000, maxBuffer: 65536, encoding: 'buffer' })
-      return JSON.parse(decodeConsole(stdout)) as PlaybackDevice[]
+      const devices: unknown = JSON.parse(decodeConsole(stdout))
+      if (!Array.isArray(devices)) throw new Error('not a list')
+      return devices as PlaybackDevice[]
     } catch (e) {
       throw await this.helperError(e)
+    }
+  }
+
+  /** start() for the renderer: the failures it has to act on come back as a value. */
+  async tryStart(token: string, deviceId: string, send: (message: SystemAudioMessage) => void): Promise<SystemAudioStart> {
+    try {
+      return await this.start(token, deviceId, send)
+    } catch (e) {
+      if (e instanceof LoopbackError) return { failed: e.failed }
+      throw e
     }
   }
 
@@ -72,12 +92,18 @@ export class NativeLoopback {
     if (typeof deviceId !== 'string' || deviceId.length > 512) throw new Error(t('Недопустимое устройство вывода'))
     const device = (await this.devices()).find((d) => d.id === deviceId)
     if (version !== this.version) throw new Error(t('Захват отменён'))
-    if (!device) throw new Error(t('Выбранное устройство воспроизведения недоступно'))
+    if (!device) throw new LoopbackError('device')
     if (this.streams.has(token)) throw new Error(t('Захват уже запущен'))
-    const child = spawn(this.helper, ['--capture', deviceId], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    let child: ChildProcessWithoutNullStreams
+    try {
+      child = spawn(this.helper, ['--capture', deviceId], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    } catch (e) {
+      throw await this.helperError(e) // For codes like UNKNOWN (an antivirus block) Node throws instead of emitting «error».
+    }
     this.streams.set(token, child)
     child.stdin.on('error', () => {}) // A device can disappear while stop is closing its pipe; close reports the failure.
     let ready = false
+    let failing = false
     let stderr: Buffer = Buffer.alloc(0)
     let pending = Buffer.alloc(0)
     const flush = () => {
@@ -90,9 +116,11 @@ export class NativeLoopback {
     }
     await new Promise<void>((resolve, reject) => {
       const timeout = setTimeout(() => {
+        failing = true
+        if (this.streams.get(token) === child) this.streams.delete(token)
         child.kill()
-        reject(new Error(t('Устройство вывода не отвечает')))
-      }, 5000)
+        void this.helperError({ killed: true, stderr }).then(reject)
+      }, this.readyMs)
       child.stdout.on('data', (data: Buffer) => {
         pending = Buffer.concat([pending, data])
         flush()
@@ -108,17 +136,19 @@ export class NativeLoopback {
       })
       child.on('error', (e) => {
         clearTimeout(timeout)
-        this.streams.delete(token)
+        failing = true
+        if (this.streams.get(token) === child) this.streams.delete(token)
         void this.helperError(e).then(reject)
       })
       child.on('close', (code) => {
         clearTimeout(timeout)
         const active = this.streams.get(token) === child
         if (active) this.streams.delete(token)
-        void oemCodePage().then((cp) => {
-          const error = scrubPaths(decodeConsole(stderr, cp)).replace('READY', '').trim() || t('Захват устройства вывода завершился ({code})', { code })
-          if (!ready) reject(new Error(error))
-          else if (active) send({ token, error })
+        if (failing) return
+        if (!active) return reject(new Error(t('Захват отменён')))
+        void this.helperError({ code, stderr }).then((e) => {
+          if (!ready) reject(e)
+          else send({ token, failed: e.failed })
         })
       })
     })

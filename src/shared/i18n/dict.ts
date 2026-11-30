@@ -123,28 +123,7 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     '{keys} 不能用作全局快捷键，原来的按键保持不变。请选择其他组合。'
   ],
   'Захват отменён': ['Capture cancelled', 'Захоплення скасовано', '捕获已取消'],
-  'Помощник {file} не найден. Выберите «{option}» (весь звук Windows) в настройках устройств.': [
-    '{file} was not found. Choose “{option}” (all Windows audio) in the device settings.',
-    '{file} не знайдено. Виберіть «{option}» (увесь звук Windows) у налаштуваннях пристроїв.',
-    '未找到 {file}。请在设备设置中选择“{option}”（Windows 的全部声音）。'
-  ],
-  'Помощник {file} завершился с ошибкой. Выберите «{option}» (весь звук Windows) в настройках устройств.': [
-    '{file} failed. Choose “{option}” (all Windows audio) in the device settings.',
-    '{file} завершився з помилкою. Виберіть «{option}» (увесь звук Windows) у налаштуваннях пристроїв.',
-    '{file} 运行出错。请在设备设置中选择“{option}”（Windows 的全部声音）。'
-  ],
-  'Выбранное устройство воспроизведения недоступно': [
-    'The selected playback device is unavailable',
-    'Вибраний пристрій відтворення недоступний',
-    '所选播放设备不可用'
-  ],
   'Захват уже запущен': ['Capture is already running', 'Захоплення вже запущено', '捕获已在运行'],
-  'Устройство вывода не отвечает': ['The output device is not responding', 'Пристрій виводу не відповідає', '输出设备无响应'],
-  'Захват устройства вывода завершился ({code})': [
-    'Output device capture ended ({code})',
-    'Захоплення пристрою виводу завершилося ({code})',
-    '输出设备捕获已结束（{code}）'
-  ],
   // main/budget
   'Достигнут лимит ${perSessionUsd} на сессию': [
     'Limit of ${perSessionUsd} per session reached',
@@ -557,6 +536,7 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   'Не выбрана модель для ответов.': ['No answer model selected.', 'Не вибрано модель для відповідей.', '未选择回答模型。'],
   'Подключить провайдера': ['Connect a provider', 'Підключити провайдера', '连接提供商'],
   Микрофон: ['Microphone', 'Мікрофон', '麦克风'],
+  'Звук собеседника: {label}': ['Remote audio: {label}', 'Звук співрозмовника: {label}', '对方音频：{label}'],
   'Звук собеседника': ['Remote audio', 'Звук співрозмовника', '对方音频'],
   Распознавание: ['Speech recognition', 'Розпізнавання', '语音识别'],
   'Модель ответов': ['Answer model', 'Модель відповідей', '回答模型'],
@@ -873,6 +853,20 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     '对方音频来源 — 播放设备'
   ],
   'Автоматически — системный звук': ['Automatic — system audio', 'Автоматично — системний звук', '自动 — 系统音频'],
+  'Выбранное устройство (список не получен)': ['The selected device (list unavailable)', 'Вибраний пристрій (список не отримано)', '所选设备（无法获取列表）'],
+  'Список устройств не получен: {why}': ['Could not list the devices: {why}', 'Список пристроїв не отримано: {why}', '无法获取设备列表：{why}'],
+  'Проверен весь звук Windows: {why}.': ['Checked all Windows audio: {why}.', 'Перевірено весь звук Windows: {why}.', '检查的是 Windows 的全部声音：{why}。'],
+  'Если сессия начнётся сейчас, вместо выбранного устройства будет слышен весь звук Windows. Выбор сохранён: каждая новая сессия сначала пробует его.': [
+    'If a session starts now, all Windows audio will be captured instead of the selected device. Your choice is kept: every new session tries it first.',
+    'Якщо сесія почнеться зараз, замість вибраного пристрою буде чути весь звук Windows. Вибір збережено: кожна нова сесія спершу пробує його.',
+    '如果现在开始会话，将收听 Windows 的全部声音，而不是所选设备。您的选择已保留：每次新会话都会先尝试它。'
+  ],
+  'Если помощник loopback.exe не заработает, вместо выбранного устройства будет слышен весь звук Windows, и статус об этом скажет. Если устройство отключено, приложение ждёт его.':
+    [
+      'If the helper loopback.exe does not work, all Windows audio will be captured instead of the selected device, and the status will say so. If the device is disconnected, the app waits for it.',
+      'Якщо помічник loopback.exe не запрацює, замість вибраного пристрою буде чути весь звук Windows, і статус про це скаже. Якщо пристрій від’єднано, програма чекає на нього.',
+      '如果辅助程序 loopback.exe 无法工作，将收听 Windows 的全部声音而不是所选设备，状态栏会说明。如果设备已断开，应用会等待它。'
+    ],
   'Выбранное устройство недоступно': ['The selected device is unavailable', 'Вибраний пристрій недоступний', '所选设备不可用'],
   '«Автоматически» — весь звук Windows, как раньше. Отдельное устройство полезно, если звонок идёт в другие наушники или в канал виртуального микшера (например, Chat в SteelSeries Sonar). Выбор применяется при запуске новой сессии.':
     [
@@ -1231,6 +1225,24 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     'У звіті — версії, залізо, стан розпізнавання й технічний журнал — без ключів і текстів розмов.',
     '报告包含版本、硬件、语音识别状态和技术日志 — 不含密钥和对话文本。'
   ],
+  // shared
+  'выбранное устройство воспроизведения недоступно': [
+    'the selected playback device is unavailable',
+    'вибраний пристрій відтворення недоступний',
+    '所选播放设备不可用'
+  ],
+  'помощник loopback.exe не найден': ['the helper loopback.exe was not found', 'помічник loopback.exe не знайдено', '未找到辅助程序 loopback.exe'],
+  'помощник loopback.exe не запускается или завершился с ошибкой': [
+    'the helper loopback.exe does not start or has failed',
+    'помічник loopback.exe не запускається або завершився з помилкою',
+    '辅助程序 loopback.exe 无法启动或运行出错'
+  ],
+  'помощник loopback.exe не отвечает': ['the helper loopback.exe is not responding', 'помічник loopback.exe не відповідає', '辅助程序 loopback.exe 无响应'],
+  'слышен весь звук Windows, потому что {why}': [
+    'all Windows audio is being captured because {why}',
+    'чути весь звук Windows, бо {why}',
+    '正在收听 Windows 的全部声音，因为{why}'
+  ],
   // renderer/lib
   'выключен в настройках': ['off in settings', 'вимкнено в налаштуваннях', '已在设置中关闭'],
   пауза: ['paused', 'пауза', '已暂停'],
@@ -1240,6 +1252,11 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     '麦克风不可用：{msg}。请在设置中选择其他设备'
   ],
   'звук собеседника недоступен: {msg}': ['the other person’s audio is unavailable: {msg}', 'звук співрозмовника недоступний: {msg}', '对方音频不可用：{msg}'],
+  'звук собеседника недоступен: {why}, а весь звук Windows захватить не удалось: {msg}': [
+    'the other person’s audio is unavailable: {why}, and all Windows audio could not be captured: {msg}',
+    'звук співрозмовника недоступний: {why}, а весь звук Windows захопити не вдалося: {msg}',
+    '对方音频不可用：{why}，且无法捕获 Windows 的全部声音：{msg}'
+  ],
   '{why} — переподключаюсь…': ['{why} — reconnecting…', '{why} — перепідключаюся…', '{why} — 正在重新连接…'],
   'смена микрофона': ['microphone changed', 'зміна мікрофона', '麦克风已更换'],
   'устройство подключено': ['device connected', 'пристрій підключено', '设备已连接'],
