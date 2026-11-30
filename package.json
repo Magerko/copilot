@@ -43,6 +43,13 @@
     "beforePack": "scripts/build-loopback.cjs",
     "appId": "app.copilot",
     "productName": "Copilot",
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
     "directories": {
       "output": "release",
       "buildResources": "resources"
