@@ -1,3 +1,4 @@
+import type { MediaAccessReport, PrivacyPane } from '@shared/media'
 import type {
   AnswerKind,
   AppSnapshot,
@@ -155,6 +156,10 @@ export const api = {
   },
   installOcr: () => call<void>('km:ocr:install'),
   hasNvidia: () => call<boolean>('km:gpu'),
+  media: {
+    access: () => call<MediaAccessReport>('km:media:access'),
+    openPrivacy: (kind: PrivacyPane) => call<void>('km:media:openPrivacy', kind)
+  },
   diagnostics: () => call<DiagReport>('km:diagnostics'),
   diagReport: () => call<string>('km:diagnostics:report'),
   diagLog: () => call<{ at: number; kind: string; data: string }[]>('km:diagnostics:log'),

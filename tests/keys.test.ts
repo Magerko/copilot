@@ -14,6 +14,8 @@ describe('shortcut display', () => {
     const { pretty } = await load('darwin')
     expect(pretty('Control+Alt+H')).toBe('⌃⌥H')
     expect(pretty('Control+Alt+Backspace')).toBe('⌃⌥⌫')
+    expect(pretty('Control+Alt+Shift+Command+K')).toBe('⌃⌥⇧⌘K')
+    expect(pretty('CommandOrControl+Up')).toBe('⌘↑')
   })
 
   it('keeps the old Windows names', async () => {
@@ -51,6 +53,9 @@ describe('shortcut recording', () => {
   it('records the Windows key as Super and ⌘ as Command', async () => {
     expect((await load('win32')).toAccelerator(ev({ metaKey: true, key: 'k', code: 'KeyK' }))).toBe('Super+K')
     expect((await load('darwin')).toAccelerator(ev({ metaKey: true, key: 'k', code: 'KeyK' }))).toBe('Command+K')
+    expect((await load('darwin')).toAccelerator(ev({ ctrlKey: true, altKey: true, shiftKey: true, metaKey: true, key: '˚', code: 'KeyK' }))).toBe(
+      'Control+Alt+Shift+Command+K'
+    )
   })
 
   it('keeps named keys working as before', async () => {

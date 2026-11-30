@@ -1,10 +1,16 @@
 import { t, tk, tMsg } from '@shared/i18n'
 import { LOOPBACK_REASON, SYSTEM_FALLBACK } from '@shared/loopback'
+import { MAC_AUDIO_HINT, MAC_MIC_HINT, MAC_SCREEN_HINT } from '@shared/media'
 import type { CutWhen, EndOfSpeech, HelperFailure, LoopbackFailure, Source } from '@shared/types'
 import { api, km } from './api'
 import { RemotePolicy } from './remotePolicy'
 
 const RATE = 16000
+const onMac = () => km.platform === 'darwin'
+// The loopback.exe helper is a Windows program; a Mac always captures everything it plays.
+const helperDevice = (id: string | null) => (onMac() ? null : id)
+// A Mac system audio stream that ends this soon was cut off by macOS, not by a device change.
+const MAC_EARLY_END_MS = 3000
 const FRAME = 320 // 20 ms
 
 // I inline the worklet and load it from a Blob to keep the build single-file and CSP-checked.
@@ -235,7 +241,7 @@ export class CaptureController {
     if (version !== this.captureVersion) return
     this.active = true
     this.restarts = { user: 0, remote: 0 }
-    this.remote = new RemotePolicy(opts.systemDeviceId)
+    this.remote = new RemotePolicy(helperDevice(opts.systemDeviceId))
     if (opts.captureMic) await this.open('user')
     else km.sendAudioStatus({ source: 'user', state: 'off', k: tk('выключен в настройках') })
     if (version !== this.captureVersion) return
@@ -456,19 +462,35 @@ async function openHelper(deviceId: string, onFrame: OnFrame, onEnded: OnEnded):
   }
 }
 
+function requestStream(source: Source, deviceId: string | null): Promise<MediaStream> {
+  return source === 'user'
+    ? navigator.mediaDevices.getUserMedia({
+        audio: {
+          deviceId: deviceId ? { exact: deviceId } : undefined,
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        }
+      })
+    : navigator.mediaDevices.getDisplayMedia({ audio: true, video: true })
+}
+
+/** On a Mac without the permission Chromium only says NotAllowed, or hands over a track that has already ended. */
+async function requestMacStream(source: Source, deviceId: string | null): Promise<MediaStream> {
+  const stream = await requestStream(source, deviceId).catch(async (e: unknown) => {
+    const access = await api.media.access().catch(() => null)
+    const granted = source === 'user' ? access?.microphone : access?.screen
+    throw granted && granted !== 'granted' ? new Error(source === 'user' ? MAC_MIC_HINT : MAC_SCREEN_HINT) : e
+  })
+  const tracks = stream.getAudioTracks()
+  if (source === 'user' || !tracks.length || tracks.some((track) => track.readyState !== 'ended')) return stream
+  for (const track of stream.getTracks()) track.stop()
+  throw new Error(MAC_AUDIO_HINT)
+}
+
 async function openStream(source: Source, deviceId: string | null, onFrame: OnFrame, onEnded: OnEnded): Promise<AudioCapture> {
-  const stream =
-    source === 'user'
-      ? await navigator.mediaDevices.getUserMedia({
-          audio: {
-            deviceId: deviceId ? { exact: deviceId } : undefined,
-            channelCount: 1,
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true
-          }
-        })
-      : await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true })
+  const stream = await (onMac() ? requestMacStream : requestStream)(source, deviceId)
   let ctx: AudioContext | undefined
   try {
     for (const video of stream.getVideoTracks()) {
@@ -482,7 +504,12 @@ async function openStream(source: Source, deviceId: string | null, onFrame: OnFr
     const node = new AudioWorkletNode(ctx, 'km-pcm')
     ctx.createMediaStreamSource(stream).connect(node)
     node.port.onmessage = (e: MessageEvent<Float32Array>) => onFrame(e.data)
-    for (const track of stream.getAudioTracks()) track.addEventListener('ended', () => onEnded(tk('устройство отключено'), null))
+    const openedAt = Date.now()
+    const ended = () => {
+      const cutOff = onMac() && source === 'remote' && Date.now() - openedAt < MAC_EARLY_END_MS
+      onEnded(cutOff ? MAC_AUDIO_HINT : tk('устройство отключено'), null)
+    }
+    for (const track of stream.getAudioTracks()) track.addEventListener('ended', ended)
     return {
       deviceId: stream.getAudioTracks()[0]?.getSettings().deviceId ?? null,
       label: source === 'remote' ? tk('звук вывода по умолчанию (loopback)') : stream.getAudioTracks()[0]?.label || tk('микрофон'),
@@ -519,11 +546,11 @@ export async function probeLevel(source: Source, deviceId: string | null, ms = 4
   const onEnded: OnEnded = (why) => {
     failure = why
   }
-  const policy = new RemotePolicy(source === 'remote' ? deviceId : null)
+  const policy = new RemotePolicy(source === 'remote' ? helperDevice(deviceId) : null)
   const capture = await (source === 'user' ? openStream('user', deviceId, onFrame, onEnded) : openRemote(policy, onFrame, onEnded, () => false)).catch(
     (e: unknown) => {
       const msg = e instanceof Error ? e.message : String(e)
-      if (source === 'user') throw e
+      if (source === 'user') throw new Error(t(msg))
       const { k, v } = remoteError(policy, msg)
       throw new Error(tMsg(k, v))
     }

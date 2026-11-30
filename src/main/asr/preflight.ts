@@ -87,7 +87,7 @@ export async function checkServer(d: PreflightDeps, serverPath: string): Promise
   } catch (e) {
     run = { code: null, output: [e instanceof Error ? e.message : String(e)] }
   }
-  const hint = run.code === 0 ? null : diagnoseWhisperFailure(run.code, run.output)
+  const hint = run.code === 0 ? null : diagnoseWhisperFailure(run.code, run.output, d.platform)
   if (missing.length && (run.code !== 0 || hint === diagnoseWhisperFailure(0xc0000135, [])))
     issues.push({ id: 'vcredist', fatal: true, message: t(MSG.vcredist) })
   else if (run.code !== 0 && hint) issues.push({ id: 'server', fatal: true, message: `${t(MSG.server)}: ${hint}` })

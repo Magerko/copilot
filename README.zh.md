@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/Magerko/copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/Magerko/copilot/actions/workflows/ci.yml)
 
-聆听对话，在本地识别语音，发现问题，并在一个小悬浮窗中给出简短回答 —— 回答以您上传的文档为依据。适用于 Windows。
+聆听对话，在本地识别语音，发现问题，并在一个小悬浮窗中给出简短回答 —— 回答以您上传的文档为依据。适用于 Windows；Apple Silicon 上的 macOS 版为实验性（见下文）。
 
 ## 功能
 - 本地语音识别（whisper.cpp）：音频不会发送到网络，也不会写入磁盘。
@@ -16,6 +16,7 @@
 - 可以将窗口排除在屏幕捕获之外（Windows 标志 SetWindowDisplayAffinity；并非所有捕获程序都遵守）。
 - 对方的声音可以来自 Windows 全部音频，也可以来自指定的播放设备。
 - 界面支持英语、俄语、乌克兰语和简体中文；语音识别支持俄语、乌克兰语和英语。
+- 档案中的面试类型：HR / 行为面试、Backend、Frontend、DevOps / SRE、QA / 测试、System Design、编程面试、工作会议。
 - 最小化到托盘、紧急停止、继续上次会话。
 - 统计付费模型的花费，并可在设置中设定上限。离线模式会阻止外部调用。
 - 无需帐户，也没有我们自己的服务器。
@@ -42,7 +43,7 @@
 - 支持 AVX 的处理器：没有 AVX，Windows 版 whisper.cpp 无法启动。
 - Microsoft Visual C++ Redistributable 2015–2022 (x64) —— 来自 Microsoft 官网的 `vc_redist.x64.exe`。
 - 内存：应用本身空闲时约 450 MB，另加运行中的语音识别服务器（见下表）。服务器空闲 3 分钟后自动停止。
-- 磁盘：0.3.0 版安装程序约 229 MB（0.1.0 版为 145 MB：自 0.2.0 起内置 Silero 语音检测器，其 ONNX 运行时包含多个平台的原生库）；模型和引擎单独下载（见下表）。
+- 磁盘：安装程序约 229 MB（0.1.0 版为 145 MB：自 0.2.0 起内置 Silero 语音检测器，其 ONNX 运行时包含多个平台的原生库）；模型和引擎单独下载（见下表）。
 - 可选：用于“最高”选项的 NVIDIA 显卡。whisper.cpp 的 CUDA 版本自带 CUDA 运行库，只需安装 NVIDIA 驱动。
 - 建议使用耳机：这样对方的声音不会进入您的麦克风。
 
@@ -69,6 +70,15 @@
 数据保存在 `%APPDATA%\copilot`，卸载时不会删除；密钥使用您的 Windows 帐户通过 DPAPI 加密，
 换到另一台电脑需要重新输入。
 
+## macOS（实验性）
+- 仅支持 Apple Silicon（arm64），需要 macOS 14.2 或更高版本。不支持 Intel Mac。
+- 从 [Releases](https://github.com/Magerko/copilot/releases) 页面下载 `.dmg`。
+- 语音识别使用 Homebrew 的 whisper.cpp：`brew install whisper-cpp`。
+- 应用未经 Apple 签名。首次启动时，请打开 **系统设置 → 隐私与安全性** 并点击 **“仍要打开”**，或运行 `xattr -dr com.apple.quarantine /Applications/Copilot.app`。
+- 权限：**“麦克风”** 和 **“屏幕与系统音频录制”**。安装新版本后，macOS 可能会再次请求这些权限以及钥匙串访问权限。
+- 状态：构建和启动已在 GitHub 服务器上验证；声音、权限和语音识别尚未在真实的 Mac 上验证。如有问题，请在 [Issues](https://github.com/Magerko/copilot/issues) 中反馈。
+- 构建：`npm ci && npm run dist:mac`。
+
 ## 首次运行
 1. 语言 → 音频（麦克风和系统音频）→ 语音识别（下载约 160 MB）。
 2. 模型：[Ollama](https://ollama.com) 会被自动识别，否则请选择提供商并输入密钥。
@@ -86,6 +96,8 @@
 
 快捷键按物理按键记录，因此在任何键盘布局下都可以设置。
 
+**立即回答** 会取此刻正在说的问题：等待一个短暂的停顿（不超过 2 秒）和识别完成。已显示的回答不会被改写：新问题会等待。开启自动回答时，在 20 秒阅读窗口之后回答；未开启自动回答时，请按该快捷键。
+
 ## 常见问题
 **选择任何模型都提示“whisper-server 启动时退出”。**
 通常是以下原因之一：
@@ -101,6 +113,7 @@
 **听不到对方的声音。**
 在 **设置 → 语音与音频** 中选择通话所用的播放设备（耳机、扬声器、虚拟混音器通道，例如
 SteelSeries Sonar 中的 Chat），并用 **能听到对方吗？** 按钮检查。“自动”会像以前一样捕获 Windows 的全部声音。
+如果 `loopback.exe` 无法启动，会话会自动改为捕获 Windows 的全部声音并显示原因；设置中所选的设备不会改变。如果所选设备被断开，应用会等待它，而不会切换到全部声音。
 
 **语音识别很慢。**
 明确指定对话语言而不是“混合”，选择“快速（CPU）”模型或使用 NVIDIA 显卡。
@@ -131,6 +144,7 @@ npm test
 npm run dev       # 开发
 npm run dist      # 安装程序输出到 release/
 ```
+在 Mac 上：`npm ci && npm run dist:mac`（`.dmg` 输出到 `release/`）。
 播放设备音频捕获助手使用 Windows 自带的 .NET Framework 4 C# 编译器构建。
 架构与决策见 `docs/pipeline/`。
 

@@ -1,13 +1,14 @@
 import { t, tk } from '@shared/i18n'
 import { LOOPBACK_REASON } from '@shared/loopback'
+import type { MediaAccessReport, PrivacyPane } from '@shared/media'
 import { useEffect, useState } from 'react'
 import type { AsrPreflightIssue, AsrStatus, EndOfSpeech, Lang, PlaybackDevice, Source } from '@shared/types'
-import { api } from '../../lib/api'
+import { api, isMac } from '../../lib/api'
 import { probeLevel } from '../../lib/audio'
 import type { Ctx } from '../App'
 import { ErrorText, Meter, ReportActions, Toggle } from '../ui'
 
-const ASR_OPTIONS = [
+const WIN_ASR_OPTIONS = [
   { backend: 'cpu' as const, model: 'base', title: tk('Быстрый (процессор)'), size: tk('≈160 МБ'), note: tk('≈1 с на фразу на CPU. Подходит всем.') },
   {
     backend: 'cpu' as const,
@@ -24,6 +25,21 @@ const ASR_OPTIONS = [
     note: tk('≈0.1 с на фразу и лучшая точность. Первый запуск прогревается до 30 с.')
   }
 ]
+
+// whisper.cpp runs on Metal whatever the backend is called, so I keep 'cpu' as the stored value and offer no CUDA.
+const MAC_ASR_OPTIONS = [
+  { backend: 'cpu' as const, model: 'base', title: tk('Быстрый'), size: tk('≈150 МБ'), note: tk('Самая лёгкая модель.') },
+  { backend: 'cpu' as const, model: 'small', title: tk('Точнее'), size: tk('≈490 МБ'), note: tk('Медленнее, но лучше на акцентах.') },
+  {
+    backend: 'cpu' as const,
+    model: 'turbo',
+    title: tk('Максимум'),
+    size: tk('≈580 МБ'),
+    note: tk('Large v3 Turbo — лучшая точность. Первый запуск прогревается.')
+  }
+]
+
+const ASR_OPTIONS = isMac ? MAC_ASR_OPTIONS : WIN_ASR_OPTIONS
 
 // A fixed language is ~1.5× faster on CPU (spike S2, audit 2026-10-28) and never turns speech into a translation.
 export function AsrLangOptions() {
@@ -44,7 +60,7 @@ export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus |
   const [blocked, setBlocked] = useState<{ backend: 'cpu' | 'cuda'; model: string; issues: AsrPreflightIssue[] } | null>(null)
   const [warnings, setWarnings] = useState<AsrPreflightIssue[]>([])
   useEffect(() => {
-    void api.hasNvidia().then(setNvidia)
+    if (!isMac) void api.hasNvidia().then(setNvidia)
   }, [])
   const cur = ctx.settings.asr
   const dl = asr?.download
@@ -67,6 +83,11 @@ export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus |
 
   return (
     <div className="col">
+      {isMac && asr && !asr.binary && (
+        <div className="small muted">
+          {t('На macOS движок ставится отдельно, в Терминале:')} <code>brew install whisper-cpp</code>. {t('Модель приложение скачает само.')}
+        </div>
+      )}
       <div className="asr-grid">
         {ASR_OPTIONS.filter((o) => !compact || o.model !== 'small').map((o) => {
           const active = cur.backend === o.backend && cur.model === o.model
@@ -127,6 +148,44 @@ export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus |
   )
 }
 
+const PANE_LABEL: Record<PrivacyPane, string> = { microphone: tk('Микрофон'), screen: tk('Запись экрана и системного звука') }
+
+function PrivacyButton({ pane }: { pane: PrivacyPane }) {
+  return (
+    <button className="btn sm" onClick={() => void api.media.openPrivacy(pane)}>
+      {t('Открыть Системные настройки: {pane}', { pane: t(PANE_LABEL[pane]) })}
+    </button>
+  )
+}
+
+/** macOS gates the microphone and the system audio per app: what is missing, and a way to the right settings pane. */
+function MacPermissions() {
+  const [access, setAccess] = useState<MediaAccessReport | null>(null)
+  useEffect(() => {
+    const load = () => void api.media.access().then(setAccess, () => setAccess(null))
+    load()
+    window.addEventListener('focus', load)
+    return () => window.removeEventListener('focus', load)
+  }, [])
+  if (!access?.gated) return null
+  const missing = (['microphone', 'screen'] as const).filter((k) => access[k] !== 'granted' && access[k] !== 'not-determined')
+  if (!missing.length) return null
+  return (
+    <div className="banner warn small col" style={{ gap: 6 }}>
+      {missing.includes('microphone') && <span>{t('Нет доступа к микрофону: ваша речь не распознаётся.')}</span>}
+      {missing.includes('screen') && (
+        <span>{t('Нет доступа «Запись экрана и системного звука»: без него не слышен собеседник и не работают снимки экрана.')}</span>
+      )}
+      <span>{t('Включите Copilot в списке и перезапустите приложение.')}</span>
+      <div className="row">
+        {missing.map((k) => (
+          <PrivacyButton key={k} pane={k} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function Probe({ source, deviceId }: { source: Source; deviceId: string | null }) {
   const [level, setLevel] = useState(0)
   const [verdict, setVerdict] = useState<string | null>(null)
@@ -142,7 +201,9 @@ function Probe({ source, deviceId }: { source: Source; deviceId: string | null }
           : max > 0.004
             ? t('Очень тихо — проверьте громкость.')
             : source === 'user'
-              ? t('Тишина. Проверьте выбранный микрофон и его громкость в Windows.')
+              ? isMac
+                ? t('Тишина. Проверьте выбранный микрофон и его громкость в Системных настройках → Звук.')
+                : t('Тишина. Проверьте выбранный микрофон и его громкость в Windows.')
               : t('Тишина. Включите звук в звонке/видео во время проверки.')
       setVerdict(fallback ? `${t('Проверен весь звук Windows: {why}.', { why: t(LOOPBACK_REASON[fallback]) })} ${heard}` : heard)
     } catch (e) {
@@ -177,6 +238,7 @@ export function DeviceSettings({ ctx }: { ctx: Ctx }) {
         .enumerateDevices()
         .then((d) => setMics(d.filter((x) => x.kind === 'audioinput')))
         .catch(() => setMics([]))
+      if (isMac) return
       void api.systemAudio
         .devices()
         .then((devices) => {
@@ -195,7 +257,7 @@ export function DeviceSettings({ ctx }: { ctx: Ctx }) {
   }, [])
   const a = ctx.settings.audio
   const inputs = mics.filter((m) => m.deviceId && m.deviceId !== 'default' && m.deviceId !== 'communications')
-  return (
+  const devices = (
     <div className="grid2">
       <div className="col">
         <Toggle
@@ -219,43 +281,73 @@ export function DeviceSettings({ ctx }: { ctx: Ctx }) {
           on={a.captureSystem}
           onChange={(v) => void ctx.patch({ audio: { captureSystem: v } })}
           label={t('Звук собеседника')}
-          hint={t('Звук с выбранного устройства воспроизведения: наушников, динамиков или канала Sonar.')}
+          hint={
+            isMac
+              ? t('Весь звук, который играет Mac. Нужен доступ «Запись экрана и системного звука».')
+              : t('Звук с выбранного устройства воспроизведения: наушников, динамиков или канала Sonar.')
+          }
         />
-        <label className="field">
-          <span>{t('Источник звука собеседника — устройство воспроизведения')}</span>
-          <select className="input" value={a.systemDeviceId ?? ''} onChange={(e) => void ctx.patch({ audio: { systemDeviceId: e.target.value || null } })}>
-            <option value="">{t('Автоматически — системный звук')}</option>
-            {a.systemDeviceId && !outputs.some((m) => m.id === a.systemDeviceId) && (
-              <option value={a.systemDeviceId}>{outputError ? t('Выбранное устройство (список не получен)') : t('Выбранное устройство недоступно')}</option>
-            )}
-            {outputs.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <ErrorText text={outputError && t('Список устройств не получен: {why}', { why: outputError })} />
-        {a.systemDeviceId && (
-          <div className="small muted">
-            {outputError
-              ? t(
-                  'Если сессия начнётся сейчас, вместо выбранного устройства будет слышен весь звук Windows. Выбор сохранён: каждая новая сессия сначала пробует его.'
-                )
-              : t(
-                  'Если помощник loopback.exe не заработает, вместо выбранного устройства будет слышен весь звук Windows, и статус об этом скажет. Если устройство отключено, приложение ждёт его.'
-                )}
-          </div>
+        {isMac ? (
+          <>
+            <div className="small muted">{t('Если при проверке тишина, хотя звук играет, посмотрите, включён ли Copilot в этом списке.')}</div>
+            <div className="row">
+              <PrivacyButton pane="screen" />
+            </div>
+          </>
+        ) : (
+          <PlaybackDeviceSelect ctx={ctx} outputs={outputs} outputError={outputError} />
         )}
-        <div className="small muted">
-          {t(
-            '«Автоматически» — весь звук Windows, как раньше. Отдельное устройство полезно, если звонок идёт в другие наушники или в канал виртуального микшера (например, Chat в SteelSeries Sonar). Выбор применяется при запуске новой сессии.'
-          )}
-        </div>
         <div className="small muted">{t('Совет: наушники убирают эхо собеседника в микрофоне.')}</div>
-        <Probe source="remote" deviceId={a.systemDeviceId} />
+        <Probe source="remote" deviceId={isMac ? null : a.systemDeviceId} />
       </div>
     </div>
+  )
+  return isMac ? (
+    <div className="col">
+      <MacPermissions />
+      {devices}
+    </div>
+  ) : (
+    devices
+  )
+}
+
+function PlaybackDeviceSelect({ ctx, outputs, outputError }: { ctx: Ctx; outputs: PlaybackDevice[]; outputError: string | null }) {
+  const a = ctx.settings.audio
+  return (
+    <>
+      <label className="field">
+        <span>{t('Источник звука собеседника — устройство воспроизведения')}</span>
+        <select className="input" value={a.systemDeviceId ?? ''} onChange={(e) => void ctx.patch({ audio: { systemDeviceId: e.target.value || null } })}>
+          <option value="">{t('Автоматически — системный звук')}</option>
+          {a.systemDeviceId && !outputs.some((m) => m.id === a.systemDeviceId) && (
+            <option value={a.systemDeviceId}>{outputError ? t('Выбранное устройство (список не получен)') : t('Выбранное устройство недоступно')}</option>
+          )}
+          {outputs.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <ErrorText text={outputError && t('Список устройств не получен: {why}', { why: outputError })} />
+      {a.systemDeviceId && (
+        <div className="small muted">
+          {outputError
+            ? t(
+                'Если сессия начнётся сейчас, вместо выбранного устройства будет слышен весь звук Windows. Выбор сохранён: каждая новая сессия сначала пробует его.'
+              )
+            : t(
+                'Если помощник loopback.exe не заработает, вместо выбранного устройства будет слышен весь звук Windows, и статус об этом скажет. Если устройство отключено, приложение ждёт его.'
+              )}
+        </div>
+      )}
+      <div className="small muted">
+        {t(
+          '«Автоматически» — весь звук Windows, как раньше. Отдельное устройство полезно, если звонок идёт в другие наушники или в канал виртуального микшера (например, Chat в SteelSeries Sonar). Выбор применяется при запуске новой сессии.'
+        )}
+      </div>
+    </>
   )
 }
 

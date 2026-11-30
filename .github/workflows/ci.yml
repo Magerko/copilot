@@ -12,11 +12,12 @@ permissions:
 jobs:
   check:
     # The app ships for Windows, so I check there too: path handling and the tests of the loopback helper, which only run
-    # once loopback.exe exists (it is built below, before the tests; the script does nothing off Windows).
+    # once loopback.exe exists (it is built below, before the tests; the script does nothing off Windows). macOS has its
+    # own native modules (onnxruntime, canvas), engine lookup and executable bits.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     env:
       # Tests and the bundle build never launch Electron, so skip the ~100 MB binary download.

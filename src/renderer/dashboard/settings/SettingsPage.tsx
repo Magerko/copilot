@@ -2,7 +2,7 @@ import { t, tk } from '@shared/i18n'
 import { useState } from 'react'
 import { SHORTCUT_LABEL } from '@shared/shortcuts'
 import type { AppSnapshot, AsrStatus, DiagReport, ShortcutAction, ShortcutResult } from '@shared/types'
-import { api } from '../../lib/api'
+import { api, isMac } from '../../lib/api'
 import { useAsync } from '../../lib/hooks'
 import { pretty, toAccelerator } from '../../lib/keys'
 import type { Ctx } from '../App'
@@ -113,7 +113,10 @@ function OverlayTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
           hint={t('Статус: {label}', { label: snap.status.protection.label })}
         />
         <div className="banner small">
-          {t('Это системный флаг Windows (SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE). Он')} <b>{t('не гарантирует')}</b>{' '}
+          {isMac
+            ? t('Это системный флаг macOS (NSWindowSharingNone), и программы на ScreenCaptureKit могут его не учитывать. Он')
+            : t('Это системный флаг Windows (SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE). Он')}{' '}
+          <b>{t('не гарантирует')}</b>{' '}
           {t('невидимость: разные программы захватывают экран по-разному, и мы не обходим средства контроля. Режим тренировки работает полноценно без него.')}
         </div>
         <div className="col small">
@@ -125,18 +128,26 @@ function OverlayTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
             <li>{t('Оверлей не виден — защита работает для этого способа захвата. Виден — не полагайтесь на неё.')}</li>
           </ol>
           <div className="faint">
-            {t(
-              'Проверено автоматически: захват экрана Chromium (Electron desktopCapturer) — окно исключается. Не проверено: Zoom, Teams, Meet, OBS Game/Window Capture, RDP — проверьте сами по шагам выше.'
-            )}
+            {isMac
+              ? t('На macOS ни один способ захвата нами не проверен — проверьте сами по шагам выше.')
+              : t(
+                  'Проверено автоматически: захват экрана Chromium (Electron desktopCapturer) — окно исключается. Не проверено: Zoom, Teams, Meet, OBS Game/Window Capture, RDP — проверьте сами по шагам выше.'
+                )}
           </div>
         </div>
         <Toggle
           on={ctx.settings.window.protectFromCapture}
           onChange={(v) => void ctx.patch({ window: { protectFromCapture: v } })}
           label={t('Скрывать из захвата и главное окно, и выбор области')}
-          hint={t(
-            'Тот же флаг Windows. Если на звонке попросят показать экран, окна Copilot не попадут в поток — но вы их видите. Не гарантия: зависит от программы захвата.'
-          )}
+          hint={
+            isMac
+              ? t(
+                  'Тот же системный флаг. Если на звонке попросят показать экран, окна Copilot могут не попасть в поток — но вы их видите. Не гарантия: зависит от программы захвата.'
+                )
+              : t(
+                  'Тот же флаг Windows. Если на звонке попросят показать экран, окна Copilot не попадут в поток — но вы их видите. Не гарантия: зависит от программы захвата.'
+                )
+          }
         />
       </Section>
 
@@ -175,7 +186,9 @@ function ShortcutsTab({ ctx }: { ctx: Ctx }) {
   return (
     <Section title={t('Глобальные горячие клавиши')}>
       <div className="small muted">
-        {t('Работают из любой программы (IDE, Zoom, OBS) и не перехватывают остальной ввод. Нажмите «Изменить», затем сочетание с Ctrl/Alt/Shift.')}
+        {isMac
+          ? t('Работают из любой программы (IDE, Zoom, OBS) и не перехватывают остальной ввод. Нажмите «Изменить», затем сочетание с ⌃, ⌥, ⇧ или ⌘.')
+          : t('Работают из любой программы (IDE, Zoom, OBS) и не перехватывают остальной ввод. Нажмите «Изменить», затем сочетание с Ctrl/Alt/Shift.')}
       </div>
       {recError && <div className="banner warn small">{recError}</div>}
       {conflicts && <div className={`banner small ${conflicts.ok ? 'ok' : 'warn'}`}>{conflicts.detail}</div>}
@@ -258,8 +271,11 @@ function PrivacyTab({ ctx }: { ctx: Ctx }) {
       </Section>
       <Section title={t('Данные')}>
         <div className="small">
-          {t('История, транскрипты и индексы документов лежат в SQLite в')} <span className="mono">%APPDATA%\copilot</span>
-          {t('. Ключи — в отдельном файле, зашифрованном Windows (DPAPI). Сырое аудио не сохраняется.')}
+          {t('История, транскрипты и индексы документов лежат в SQLite в')}{' '}
+          <span className="mono">{isMac ? '~/Library/Application Support/copilot' : '%APPDATA%\\copilot'}</span>
+          {isMac
+            ? t('. Ключи — в отдельном файле, зашифрованном macOS (Связка ключей). Сырое аудио не сохраняется.')
+            : t('. Ключи — в отдельном файле, зашифрованном Windows (DPAPI). Сырое аудио не сохраняется.')}
         </div>
         <div className="small muted">
           {t(

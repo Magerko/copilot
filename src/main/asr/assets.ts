@@ -1,7 +1,7 @@
 import { t, tk } from '@shared/i18n'
 import { createHash } from 'node:crypto'
-import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { accessSync, constants, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
+import { delimiter, isAbsolute, join } from 'node:path'
 import { spawn } from 'node:child_process'
 import type { FetchFn } from '../providers/adapter'
 
@@ -15,6 +15,9 @@ export interface ModelAsset {
   label: string
 }
 
+// The usual labels talk about the CPU and NVIDIA; on a Mac everything runs on Metal.
+const label = (usual: string, mac: string) => (process.platform === 'darwin' ? mac : usual)
+
 // I measured these hashes in spike S2 (FINDINGS.md); a mismatch means a corrupted or substituted download.
 export const MODELS: Record<string, ModelAsset> = {
   base: {
@@ -22,21 +25,21 @@ export const MODELS: Record<string, ModelAsset> = {
     file: 'ggml-base.bin',
     sizeMb: 148,
     sha256: '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe',
-    label: tk('Base — быстрая, для CPU')
+    label: label(tk('Base — быстрая, для CPU'), 'Base')
   },
   small: {
     name: 'small',
     file: 'ggml-small.bin',
     sizeMb: 488,
     sha256: '1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b',
-    label: tk('Small — точнее, медленнее на CPU')
+    label: label(tk('Small — точнее, медленнее на CPU'), 'Small')
   },
   turbo: {
     name: 'turbo',
     file: 'ggml-large-v3-turbo-q5_0.bin',
     sizeMb: 574,
     sha256: '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2',
-    label: tk('Large v3 Turbo — лучшая точность, нужна NVIDIA')
+    label: label(tk('Large v3 Turbo — лучшая точность, нужна NVIDIA'), 'Large v3 Turbo')
   }
 }
 
@@ -57,6 +60,14 @@ export const BINARIES: Record<AsrBackend, { url: string; sha256: string; sizeMb:
   }
 }
 
+// Apps started from Finder get a minimal PATH without Homebrew, so I also look in its prefixes explicitly.
+const MAC_BIN_DIRS = ['/opt/homebrew/bin', '/usr/local/bin']
+
+/** whisper.cpp releases have no macOS server to download; Homebrew's build has one, with Metal. */
+export const MAC_INSTALL_HINT = tk(
+  'Движок whisper-server не найден. Установите его в Терминале командой «brew install whisper-cpp» (нужен Homebrew, brew.sh), затем нажмите кнопку ещё раз.'
+)
+
 export interface Progress {
   name: string
   received: number
@@ -66,7 +77,9 @@ export interface Progress {
 export class AsrAssets {
   constructor(
     private root: string,
-    private fetch: FetchFn
+    private fetch: FetchFn,
+    private platform: NodeJS.Platform = process.platform,
+    private env: NodeJS.ProcessEnv = process.env
   ) {
     mkdirSync(join(root, 'models'), { recursive: true })
   }
@@ -80,10 +93,21 @@ export class AsrAssets {
   }
 
   serverPath(backend: AsrBackend): string | null {
+    if (this.platform === 'darwin') return this.macServerPath()
     const dir = join(this.root, backend)
     if (!existsSync(dir)) return null
     const found = findFile(dir, 'whisper-server.exe')
     return found
+  }
+
+  /** One Metal build serves every backend: the user's own build in <root>/metal, then PATH, then Homebrew. */
+  private macServerPath(): string | null {
+    const local = join(this.root, 'metal')
+    const own = existsSync(local) ? findFile(local, 'whisper-server') : null
+    if (own && isExecutable(own)) return own
+    // A relative PATH entry ("." or "bin") would run whatever sits in the current directory, so I skip it.
+    const dirs = [...(this.env.PATH ?? '').split(delimiter).filter((d) => d && isAbsolute(d)), ...MAC_BIN_DIRS]
+    return dirs.map((d) => join(d, 'whisper-server')).find(isExecutable) ?? null
   }
 
   async downloadModel(name: string, onProgress: (p: Progress) => void, signal?: AbortSignal): Promise<void> {
@@ -100,6 +124,7 @@ export class AsrAssets {
   }
 
   async downloadBinary(backend: AsrBackend, onProgress: (p: Progress) => void, signal?: AbortSignal): Promise<void> {
+    if (this.platform === 'darwin') throw new Error(t(MAC_INSTALL_HINT))
     const b = BINARIES[backend]
     const zip = join(this.root, `${backend}.zip.part`)
     const sha = await this.download(b.url, zip, b.label, onProgress, signal)
@@ -158,6 +183,15 @@ function findFile(dir: string, name: string): string | null {
     }
   }
   return null
+}
+
+function isExecutable(p: string): boolean {
+  try {
+    accessSync(p, constants.X_OK)
+    return statSync(p).isFile()
+  } catch {
+    return false
+  }
 }
 
 function run(cmd: string, args: string[]): Promise<void> {
