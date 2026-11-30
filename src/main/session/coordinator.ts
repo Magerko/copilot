@@ -216,7 +216,14 @@ export class QuestionCoordinator {
     const candidate: Candidate = { questionId: prev?.questionId ?? this.newId(), text, kind, reason, ...(held && { held }) }
     const others = this.pending.filter((p) => p !== prev)
     // With no room left a mere possible question goes first, then the oldest: the talk has moved on furthest from it.
-    while (others.length >= MAX_PENDING) others.splice(Math.max(0, others.findIndex((p) => !p.held)), 1)
+    while (others.length >= MAX_PENDING)
+      others.splice(
+        Math.max(
+          0,
+          others.findIndex((p) => !p.held)
+        ),
+        1
+      )
     this.pending = [...others, { ...candidate, u }]
     return { type: 'candidate', candidate }
   }

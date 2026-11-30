@@ -440,7 +440,13 @@ describe('QuestionCoordinator', () => {
 
     it('those that wait are taken in turn, at most three of them', () => {
       const c = answered()
-      const qs = [THREADS, 'Что такое индекс в базе данных?', 'Где вы храните секреты приложения?', 'Когда вы начали работать в компании?', 'Сколько человек было в вашей команде?']
+      const qs = [
+        THREADS,
+        'Что такое индекс в базе данных?',
+        'Где вы храните секреты приложения?',
+        'Когда вы начали работать в компании?',
+        'Сколько человек было в вашей команде?'
+      ]
       qs.slice(0, 3).forEach((q, i) => c.onUtterance(say(q, 10_000 * (i + 1), 10_000 * (i + 1) + 2000), true))
       expect(c.waiting?.text).toBe(qs[0])
       c.confirmCandidate(c.waiting!.questionId, 'auto')

@@ -1,31 +1,29 @@
 import { SYSTEM_FALLBACK, SYSTEM_FALLBACK_NOTICE } from '@shared/loopback'
-import { tMsg } from '@shared/i18n'
-import type { AppSnapshot } from '@shared/types'
+import type { AppSnapshot, StatusMsg } from '@shared/types'
 
 interface Sessions {
-  snap: Pick<AppSnapshot, 'sessionId' | 'notice'>
-  notice(text: string | null): void
+  snap: Pick<AppSnapshot, 'sessionId'>
+  warn(msg: StatusMsg | null): void
   /** Called whenever a session ends: stop, panic, or a start over a running one. */
   onStop(cb: () => void): void
 }
 
 /**
- * The dashboard is minimised during a call, so a fallback to all Windows audio has to reach the overlay too: it shows
- * snap.notice. I say it once per session however many times the stream reconnects or the status is repeated.
+ * The dashboard is minimised during a call, so a fallback to all Windows audio has to reach the overlay too. It is a
+ * warning of the session, not an ordinary notice: those come and go beside it.
  */
-export function fallbackNotifier(sessions: Sessions): (m: { source: string; state: string; k: string; v?: Record<string, string | number> }) => void {
-  let shownFor: string | null = null
-  let text: string | null = null
+export function fallbackNotifier(sessions: Sessions): (m: StatusMsg & { source: string; state: string }) => void {
+  let shown: string | null = null
 
+  const show = (msg: StatusMsg): void => {
+    const key = JSON.stringify(msg)
+    if (key === shown) return
+    shown = key
+    sessions.warn(msg)
+  }
   const drop = (): void => {
-    if (text !== null) {
-      const cur = sessions.snap.notice
-      // Only my own text goes; a notice that arrived after it is somebody else's.
-      if (cur === text) sessions.notice(null)
-      else if (cur?.endsWith(text)) sessions.notice(cur.slice(0, -text.length).trimEnd() || null)
-    }
-    text = null
-    shownFor = null
+    if (shown !== null) sessions.warn(null)
+    shown = null
   }
 
   // The renderer sends no status when capture stops, so the end of the session is what lifts my warning.
@@ -33,17 +31,14 @@ export function fallbackNotifier(sessions: Sessions): (m: { source: string; stat
 
   return (m) => {
     if (m.source === 'user') return
-    const id = sessions.snap.sessionId
     if (m.k === SYSTEM_FALLBACK) {
-      if (!id || shownFor === id) return
-      shownFor = id
-      text = tMsg(SYSTEM_FALLBACK_NOTICE, m.v)
-      // A notice already on screen is not replaced: mine goes after it, and nothing is lost.
-      const cur = sessions.snap.notice
-      sessions.notice(cur ? `${cur} ${text}` : text)
+      if (sessions.snap.sessionId) show({ k: SYSTEM_FALLBACK_NOTICE, v: m.v })
     } else if (m.state === 'ok' || m.state === 'off') {
       // The selected device (or no capture at all) again: the warning no longer holds.
       drop()
+    } else if (m.state === 'error' && shown !== null) {
+      // Nothing is captured any more, and saying that everything is would be false.
+      show({ k: m.k, v: m.v })
     }
   }
 }

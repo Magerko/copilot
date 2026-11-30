@@ -2,8 +2,10 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { setLang, t } from '@shared/i18n'
+import { setLang, t, tMsg } from '@shared/i18n'
+import { LOOPBACK_REASON, SYSTEM_FALLBACK, SYSTEM_FALLBACK_NOTICE } from '@shared/loopback'
 import type { ChatRequest, Profile, ProviderConfig, Settings, Source, StreamChunk } from '@shared/types'
+import { fallbackNotifier } from '../src/main/audioNotice'
 import { BudgetManager } from '../src/main/budget/budget'
 import type { ProviderAdapter } from '../src/main/providers/adapter'
 import { msgStatus, SessionManager, type ResolvedTarget } from '../src/main/session/manager'
@@ -564,7 +566,12 @@ describe('a question held while the answer is read, with auto-answer', () => {
     const before = adapter.calls.length
     for (let i = 0; i < 24; i++) {
       await tick(5000)
-      heard(mgr, `${'Что такое зачем нужен как устроен'.split(' ')[i % 3]} ${'абвгдежзиклм'[i % 12].repeat(6)}${i} в вашем проекте?`, 12_000 + i * 5000, 14_000 + i * 5000)
+      heard(
+        mgr,
+        `${'Что такое зачем нужен как устроен'.split(' ')[i % 3]} ${'абвгдежзиклм'[i % 12].repeat(6)}${i} в вашем проекте?`,
+        12_000 + i * 5000,
+        14_000 + i * 5000
+      )
       expect(mgr.snap.candidates.length).toBeLessThanOrEqual(3)
     }
     // Two minutes: say and points of one question per 20 s.
@@ -1164,6 +1171,78 @@ describe('answer-now pressed again', () => {
     for (let i = 0; i < 4; i++) mgr.answerNow('deep', 'manual')
     await until(() => mgr.snap.answers.deep?.status === 'done' && done(mgr))
     expect(adapter.calls).toHaveLength(3)
+  })
+})
+
+describe('the warning about all Windows audio beside ordinary notices', () => {
+  const why = LOOPBACK_REASON.helper_failed
+  const fallback = { source: 'remote', state: 'warn', k: SYSTEM_FALLBACK, v: { why } }
+  const warning = (reason: string = why) => tMsg(SYSTEM_FALLBACK_NOTICE, { why: reason })
+
+  beforeEach(() => setLang('ru'))
+  afterEach(() => setLang('en'))
+
+  function live(opts: SetupOpts = {}) {
+    const s = setup({ settleSpeech: quiet, ...opts })
+    const status = fallbackNotifier(s.mgr)
+    s.mgr.start({ mode: 'live' })
+    return { ...s, status }
+  }
+
+  it('outlives every notice that comes and goes', () => {
+    const { mgr, status } = live()
+    mgr.notice('Снимок не отправлен')
+    status(fallback)
+    expect(mgr.snap.notice).toBe(`Снимок не отправлен ${warning()}`)
+    mgr.notice('Распознавание не успевает')
+    expect(mgr.snap.notice).toBe(`Распознавание не успевает ${warning()}`)
+    mgr.notice(null)
+    expect(mgr.snap.notice).toBe(warning())
+    status({ ...fallback, v: { why: LOOPBACK_REASON.helper_missing } })
+    expect(mgr.snap.notice).toBe(warning(LOOPBACK_REASON.helper_missing))
+    mgr.notice('Снимок не отправлен')
+    status({ source: 'remote', state: 'ok', k: 'Sonar Chat' })
+    expect(mgr.snap.notice).toBe('Снимок не отправлен')
+  })
+
+  it('outlives the switch to the fallback model and the press with nothing to answer', async () => {
+    const { mgr, status } = live({ failLocal: true, cloudConsent: true })
+    status(fallback)
+    mgr.answerNow('say', 'hotkey')
+    await sleep(5)
+    expect(mgr.snap.notice).toBe(`${t('Пока нечего отвечать — вопрос не распознан')} ${warning()}`)
+    mgr.askTyped('Как работает сборщик мусора в Java?')
+    await until(() => !!mgr.snap.notice?.includes('Переключено на'), 5000)
+    expect(mgr.snap.notice?.endsWith(warning())).toBe(true)
+  })
+
+  it('speaks the language the interface is switched to', () => {
+    const { mgr, status } = live()
+    status(fallback)
+    mgr.notice('x')
+    setLang('en')
+    mgr.retranslateStatuses()
+    expect(mgr.snap.notice).toBe(`x ${warning()}`)
+    expect(mgr.snap.notice).toContain('ALL Windows audio')
+  })
+
+  it('ends with its session, the ordinary notice stays', () => {
+    const { mgr, status } = live()
+    status(fallback)
+    mgr.notice('x')
+    mgr.stop()
+    expect(mgr.snap.notice).toBe('x')
+    mgr.start({ mode: 'live' })
+    expect(mgr.snap.notice).toBeNull()
+    mgr.notice('y')
+    expect(mgr.snap.notice).toBe('y')
+  })
+
+  it('a notice written past the manager is kept when a warning comes', () => {
+    const { mgr, status } = live()
+    mgr.snap.notice = 'Прошлая сессия завершилась аварийно'
+    status(fallback)
+    expect(mgr.snap.notice).toBe(`Прошлая сессия завершилась аварийно ${warning()}`)
   })
 })
 

@@ -13,6 +13,7 @@ import type {
   SessionStartOptions,
   Settings,
   Source,
+  StatusMsg,
   TranscriptSegment
 } from '@shared/types'
 import type { BudgetManager } from '../budget/budget'
@@ -123,6 +124,8 @@ export class SessionManager {
   private answeredAt = 0
   private pausedAt = 0
   private said: string | null = null
+  private warning: StatusMsg | null = null
+  private warningText: string | null = null
   private auto = false
   private heldTimer: ReturnType<typeof setTimeout> | undefined
   /** Phrases being spoken now, known from their partials. */
@@ -256,6 +259,7 @@ export class SessionManager {
   /** After a language switch: statuses that were built from a key get their text again. */
   retranslateStatuses(): void {
     for (const st of Object.values(this.snap.status)) if (st.msg) st.label = tMsg(st.msg.k, st.msg.v)
+    this.showNotice(this.ordinaryNotice())
     this.d.emit()
   }
 
@@ -269,8 +273,26 @@ export class SessionManager {
   }
 
   notice(text: string | null): void {
-    this.snap.notice = text
+    this.showNotice(text)
     this.d.emit()
+  }
+
+  /** Stays on screen, after whatever ordinary notices come and go, until it is taken back. */
+  warn(msg: StatusMsg | null): void {
+    const ordinary = this.ordinaryNotice()
+    this.warning = msg
+    this.showNotice(ordinary)
+    this.d.emit()
+  }
+
+  private ordinaryNotice(): string | null {
+    const cur = this.snap.notice
+    return this.warningText && cur?.endsWith(this.warningText) ? cur.slice(0, -this.warningText.length).trimEnd() || null : cur
+  }
+
+  private showNotice(ordinary: string | null): void {
+    this.warningText = this.warning && tMsg(this.warning.k, this.warning.v)
+    this.snap.notice = [ordinary, this.warningText].filter(Boolean).join(' ') || null
   }
 
   onSegment(seg: TranscriptSegment): void {
@@ -488,10 +510,10 @@ export class SessionManager {
 
   /** A notice of somebody else's is neither replaced nor cleared: mine goes before it and leaves alone. */
   private ownNotice(text: string | null): void {
-    const cur = this.snap.notice
+    const cur = this.ordinaryNotice()
     const others = this.said && cur?.startsWith(this.said) ? cur.slice(this.said.length).trimStart() : cur
     this.said = text
-    this.snap.notice = [text, others].filter(Boolean).join(' ') || null
+    this.showNotice([text, others].filter(Boolean).join(' ') || null)
   }
 
   private applyQuestion(q: QuestionEvent): void {
@@ -710,11 +732,13 @@ export class SessionManager {
         this.d.outcome?.(target.cfg.id, target.model, false)
         this.d.log('answer_error', { provider: target.cfg.id, model: target.model, code: err.code, status: err.status, detail: err.detail })
         if (fb) {
-          this.snap.notice = t('{label}: {message}. Переключено на {label2} — вы разрешили его как запасной.', {
-            label: target.cfg.label,
-            message: err.message,
-            label2: fb.cfg.label
-          })
+          this.notice(
+            t('{label}: {message}. Переключено на {label2} — вы разрешили его как запасной.', {
+              label: target.cfg.label,
+              message: err.message,
+              label2: fb.cfg.label
+            })
+          )
           target = fb
           fellBack = true
           continue
@@ -737,7 +761,11 @@ export class SessionManager {
     if (this.persist && ev.status !== 'stale') this.d.db.upsertAnswer(ev)
     this.inflight.delete(ev.answerId)
     // The last events of a stopped session still arrive, also after the next one has started.
-    if (this.snap.sessionId === ev.sessionId && this.board.isActive(ev.questionId, ev.revision) && ![...this.inflight.values()].some((f) => f.questionId === ev.questionId)) {
+    if (
+      this.snap.sessionId === ev.sessionId &&
+      this.board.isActive(ev.questionId, ev.revision) &&
+      ![...this.inflight.values()].some((f) => f.questionId === ev.questionId)
+    ) {
       this.snap.state = ev.status === 'error' || ev.status === 'blocked' ? 'error' : 'answer_ready'
     }
     this.d.emit()
