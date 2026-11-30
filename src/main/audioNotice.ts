@@ -5,6 +5,8 @@ import type { AppSnapshot } from '@shared/types'
 interface Sessions {
   snap: Pick<AppSnapshot, 'sessionId' | 'notice'>
   notice(text: string | null): void
+  /** Called whenever a session ends: stop, panic, or a start over a running one. */
+  onStop(cb: () => void): void
 }
 
 /**
@@ -25,6 +27,9 @@ export function fallbackNotifier(sessions: Sessions): (m: { source: string; stat
     text = null
     shownFor = null
   }
+
+  // The renderer sends no status when capture stops, so the end of the session is what lifts my warning.
+  sessions.onStop(drop)
 
   return (m) => {
     if (m.source === 'user') return

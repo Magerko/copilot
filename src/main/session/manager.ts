@@ -123,7 +123,14 @@ export class SessionManager {
   /** Phrases being spoken now, known from their partials. */
   private phrases: Partial<Record<Source, { id: string; startMs: number; text: string }>> = {}
 
+  private stopListeners: (() => void)[] = []
+
   constructor(private d: SessionDeps) {}
+
+  /** stop() is the only way a session ends (panic and start() go through it), so leftovers of a session are released from here. */
+  onStop(cb: () => void): void {
+    this.stopListeners.push(cb)
+  }
 
   get active(): boolean {
     return this.snap.sessionId !== null
@@ -196,6 +203,7 @@ export class SessionManager {
     this.coord = null
     this.startedAt = 0
     this.syncHeld()
+    for (const cb of this.stopListeners) cb()
     this.d.emit()
   }
 
