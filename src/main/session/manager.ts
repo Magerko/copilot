@@ -777,7 +777,8 @@ export class SessionManager {
       this.board.isActive(ev.questionId, ev.revision) &&
       ![...this.inflight.values()].some((f) => f.questionId === ev.questionId)
     ) {
-      this.snap.state = ev.status === 'error' || ev.status === 'blocked' ? 'error' : 'answer_ready'
+      // On pause nothing is captured, and the end of an answer does not change that.
+      this.snap.state = !this.snap.listening ? 'paused' : ev.status === 'error' || ev.status === 'blocked' ? 'error' : 'answer_ready'
     }
     this.d.emit()
   }

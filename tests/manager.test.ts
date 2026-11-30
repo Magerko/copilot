@@ -1258,6 +1258,37 @@ describe('the warning about all Windows audio beside ordinary notices', () => {
   })
 })
 
+describe('an answer that ends on pause', () => {
+  const done = (mgr: SessionManager) => mgr.snap.answers.say?.status === 'done' && mgr.snap.answers.points?.status === 'done'
+
+  it('leaves the session paused, whether it began before the pause or on it', async () => {
+    const { mgr } = setup({ delayMs: 10, settleSpeech: quiet })
+    mgr.start({ mode: 'live' })
+    heard(mgr, 'Как работает сборщик мусора в Java?', 0, 2000)
+    await until(() => !!mgr.snap.answers.say?.text)
+    mgr.pause()
+    await until(() => done(mgr))
+    expect(mgr.snap.state).toBe('paused')
+
+    mgr.answerNow('say', 'hotkey')
+    expect(mgr.snap.state).toBe('generating')
+    await until(() => done(mgr))
+    expect(mgr.snap.state).toBe('paused')
+    mgr.resume()
+    expect(mgr.snap.state).toBe('answer_ready')
+  })
+
+  it('that fails leaves it paused too, and the error stays on screen', async () => {
+    const { mgr } = setup({ local: false, cloudConsent: false, settleSpeech: quiet })
+    mgr.start({ mode: 'live' })
+    mgr.pause()
+    mgr.askTyped('Что такое индекс в базе данных?')
+    await until(() => mgr.snap.answers.say?.status === 'blocked')
+    expect(mgr.snap.state).toBe('paused')
+    expect(mgr.snap.answers.say?.error).toBeTruthy()
+  })
+})
+
 describe('stop while an answer is being written', () => {
   it('leaves the session stopped', async () => {
     for (const end of ['stop', 'panic'] as const) {
