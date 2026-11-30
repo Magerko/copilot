@@ -84,6 +84,10 @@ export class QuestionCoordinator {
     return this.queue()[0] ?? null
   }
 
+  get waitingIds(): string[] {
+    return this.queue().map((p) => p.questionId)
+  }
+
   /** Whether a phrase that is still being spoken may turn out to be the rest of that question. */
   mayContinueWaiting(source: Source, startMs: number, partial: string): boolean {
     const [held, ...later] = this.queue()

@@ -289,6 +289,8 @@ export interface AppSnapshot {
   listening: boolean
   activeQuestion: ActiveQuestion | null
   candidates: Candidate[]
+  /** Candidates held while an answer is read, in the order auto-answer takes them; the answer key takes the last one. */
+  waiting: string[]
   answers: Partial<Record<AnswerKind, AnswerEvent>>
   recentQuestions: { questionId: string; text: string }[]
   partial: Partial<Record<Source, string>>

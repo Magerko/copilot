@@ -525,6 +525,18 @@ describe('a question held while the answer is read, with auto-answer', () => {
     expect(adapter.calls).toHaveLength(6)
   })
 
+  it('the snapshot names them in the order they will be answered in, and none after the session', async () => {
+    const { mgr, active } = await waiting()
+    heard(mgr, INDEX, 12_000, 13_000)
+    const [first, last] = mgr.snap.candidates
+    expect(mgr.snap.waiting).toEqual([first.questionId, last.questionId])
+    await tick(HOLD + 200)
+    expect(active()).toBe(first.text)
+    expect(mgr.snap.waiting).toEqual([last.questionId])
+    mgr.stop()
+    expect(mgr.snap.waiting).toEqual([])
+  })
+
   it('a question heard while the next one is being answered takes its place at the end', async () => {
     const { mgr, adapter, said, active } = await waiting()
     heard(mgr, INDEX, 12_000, 13_000)

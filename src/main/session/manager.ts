@@ -86,6 +86,7 @@ export function emptySnapshot(): AppSnapshot {
     listening: false,
     activeQuestion: null,
     candidates: [],
+    waiting: [],
     answers: {},
     recentQuestions: [],
     partial: {},
@@ -171,6 +172,7 @@ export class SessionManager {
       listening: true,
       activeQuestion: null,
       candidates: [],
+      waiting: [],
       answers: {},
       recentQuestions: [],
       partial: {},
@@ -203,7 +205,7 @@ export class SessionManager {
     this.cancelPress()
     this.cancelAll()
     if (this.persist) this.d.db.endSession(this.snap.sessionId)
-    Object.assign(this.snap, { sessionId: null, state: 'stopped', listening: false, partial: {}, candidates: [] })
+    Object.assign(this.snap, { sessionId: null, state: 'stopped', listening: false, partial: {}, candidates: [], waiting: [] })
     // Capture statuses come from the renderer only while it captures; after stop nothing else would reset them, so I do it here.
     this.snap.status.mic = off()
     this.snap.status.system = off()
@@ -528,6 +530,7 @@ export class SessionManager {
     const a = c?.active ?? null
     this.snap.activeQuestion = a ? { questionId: a.questionId, revision: a.revision, text: a.text, source: a.source, kind: a.kind, trigger: a.trigger } : null
     this.snap.candidates = c?.candidates ?? []
+    this.snap.waiting = c?.waitingIds ?? []
     this.snap.recentQuestions = (c?.questions ?? [])
       .filter((q) => q.questionId !== a?.questionId)
       .slice(-6)
