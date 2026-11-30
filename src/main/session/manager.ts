@@ -44,6 +44,8 @@ export interface SessionDeps {
   emit(): void
   log(kind: string, data: unknown): void
   outcome?(providerId: string, model: string, ok: boolean): void
+  /** Cuts the phrase being spoken right now and resolves once it has been transcribed, or when the wait runs out. */
+  settleSpeech?(sources: Source[]): Promise<void>
 }
 
 interface Inflight {
@@ -101,6 +103,9 @@ export class SessionManager {
   private startedAt = 0
   private persist = true
   private answerUserSource = false
+  /** The answer-now press that is waiting for its phrase; a later action of the user replaces it. */
+  private press: object | null = null
+  private requestedId: string | null = null
 
   constructor(private d: SessionDeps) {}
 
@@ -163,6 +168,7 @@ export class SessionManager {
 
   stop(): void {
     if (!this.snap.sessionId) return
+    this.press = null
     this.cancelAll()
     if (this.persist) this.d.db.endSession(this.snap.sessionId)
     Object.assign(this.snap, { sessionId: null, state: 'stopped', listening: false, partial: {}, candidates: [] })
@@ -250,15 +256,50 @@ export class SessionManager {
       this.generate(this.coord.active, ['deep'])
       return
     }
-    this.handle(this.coord.manual(trigger), 'manual')
+    // While paused nothing is captured, so there is no phrase to wait for.
+    if (!this.d.settleSpeech || !this.snap.listening) {
+      this.answerHeard(trigger)
+      return
+    }
+    if (this.press) return
+    const press = {}
+    this.press = press
+    const before = this.activeKey()
+    const proceed = () => {
+      if (this.press !== press) return
+      this.press = null
+      this.answerHeard(trigger, before)
+    }
+    // The transcript on screen is ahead of the coordinator, which only gets finished phrases.
+    this.d.settleSpeech(this.answerUserSource ? ['remote', 'user'] : ['remote']).then(proceed, proceed)
+  }
+
+  private answerHeard(trigger: 'manual' | 'hotkey', before = this.activeKey()): void {
+    if (!this.coord) return
+    const dec = this.coord.manual(trigger)
+    this.coord.phraseCut()
+    const say = this.board.answers.say?.status
+    // Auto-answer may have taken the very phrase this press waited for.
+    if (dec.type === 'reanswer' && before !== this.activeKey() && (say === 'streaming' || say === 'done')) {
+      this.requestedId = dec.question.questionId
+      return
+    }
+    this.handle(dec, 'manual')
+  }
+
+  private activeKey(): string | null {
+    const a = this.coord?.active
+    return a ? `${a.questionId}#${a.revision}` : null
   }
 
   askTyped(text: string): void {
+    this.press = null
     if (!this.coord) this.start({ mode: 'practice' })
     this.handle(this.coord!.manual('typed', text), 'manual')
   }
 
   confirmCandidate(id: string): void {
+    this.press = null
     if (this.coord) this.handle(this.coord.confirmCandidate(id), 'manual')
   }
 
@@ -269,11 +310,13 @@ export class SessionManager {
   }
 
   editQuestion(text: string): void {
+    this.press = null
     if (this.coord) this.handle(this.coord.edit(text), 'manual')
   }
 
   nextQuestion(): void {
     if (!this.coord) return
+    this.press = null
     this.cancelAll()
     this.coord.clear()
     this.board.setActive(null)
@@ -289,6 +332,7 @@ export class SessionManager {
   }
 
   async screen(image: ChatImage | null, ocrText: string | null, task: ScreenTask, withCode: boolean, codeLang: string): Promise<void> {
+    this.press = null
     if (!this.coord) this.start({ mode: 'practice' })
     const labels: Record<ScreenTask, string> = { explain: t('Объясни условие'), approach: t('Предложи подход'), review: t('Разбери код') }
     const decision = this.coord!.manual('manual', t('[Экран] {v}', { v: labels[task] }))
@@ -304,12 +348,15 @@ export class SessionManager {
       case 'new':
       case 'revise': {
         this.applyQuestion(dec.question)
-        const auto = via === 'manual' || s.autoAnswer
+        if (via === 'manual') this.requestedId = dec.question.questionId
+        // A question the user asked to answer stays answered when its tail arrives, even with auto-answer off.
+        const auto = via === 'manual' || s.autoAnswer || (dec.type === 'revise' && dec.question.questionId === this.requestedId)
         if (auto) this.generate(dec.question, ['say', 'points'])
         else this.snap.state = 'question_confirmed'
         break
       }
       case 'reanswer':
+        this.requestedId = dec.question.questionId
         this.generate(dec.question, ['say', 'points'])
         break
       case 'expand':

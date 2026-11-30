@@ -16,6 +16,7 @@ import type {
   ScreenTask,
   SessionSummary,
   Settings,
+  Source,
   ShortcutAction,
   ShortcutResult,
   PlaybackDevice,
@@ -33,11 +34,15 @@ interface Bridge {
   onScroll(cb: (dir: number) => void): () => void
   onPickerInit(cb: (m: PickerInit) => void): () => void
   sendAudio(m: unknown): void
+  sendAudioCut(id: number): void
   sendLevel(m: unknown): void
   sendAudioStatus(m: unknown): void
 }
 
-export type CaptureMsg = { action: 'start'; sessionId: string; startedAt: number } | { action: 'stop' | 'pause' | 'resume' }
+export type CaptureMsg =
+  | { action: 'start'; sessionId: string; startedAt: number }
+  | { action: 'stop' | 'pause' | 'resume' }
+  | { action: 'cut'; id: number; sources: Source[] }
 export interface PickerInit {
   dataUrl: string
   scale: number

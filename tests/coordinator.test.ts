@@ -91,6 +91,56 @@ describe('QuestionCoordinator', () => {
     expect(m.type).toBe('new')
   })
 
+  it('answer-now takes the latest phrase, not an older candidate', () => {
+    const c = coord()
+    c.onUtterance({ source: 'remote', text: 'чем занимались', startMs: 0, endMs: 1000 })
+    expect(c.candidates).toHaveLength(1)
+    c.onUtterance({ source: 'remote', text: 'Мы сейчас используем микросервисную архитектуру в компании', startMs: 30_000, endMs: 32_000 })
+    const m = c.manual('hotkey')
+    expect(m.type === 'new' && m.question.text).toBe('Мы сейчас используем микросервисную архитектуру в компании')
+  })
+
+  it('answer-now re-answers the active question instead of reviving what was said before it', () => {
+    const c = coord()
+    c.onUtterance({ source: 'remote', text: 'чем занимались', startMs: 0, endMs: 1000 })
+    c.onUtterance({ source: 'remote', text: 'Мы сейчас используем микросервисную архитектуру в компании', startMs: 2000, endMs: 4000 })
+    c.onUtterance({ source: 'remote', text: 'Как работает сборщик мусора в Java?', startMs: 30_000, endMs: 32_000 })
+    const m = c.manual('hotkey')
+    expect(m.type === 'reanswer' && m.question.text).toBe('Как работает сборщик мусора в Java?')
+  })
+
+  it('answer-now picks up a statement in practice mode, but never my own speech in a call', () => {
+    const said = { source: 'user' as const, text: 'Мы сейчас используем микросервисную архитектуру в компании', startMs: 0, endMs: 2000 }
+    const c = coord(true)
+    c.onUtterance(said)
+    const m = c.manual('hotkey')
+    expect(m.type === 'new' && m.question.source).toBe('user')
+    const call = coord()
+    call.onUtterance(said)
+    expect(call.manual('hotkey').type).toBe('ignore')
+  })
+
+  it('the tail of a phrase cut by answer-now joins the question despite clock jitter and a short text', () => {
+    for (const tail of ['Как он работает в Java?', 'в Java']) {
+      const c = coord()
+      c.onUtterance({ source: 'remote', text: 'Как работает сборщик мусора?', startMs: 0, endMs: 2000 })
+      c.manual('hotkey')
+      c.phraseCut()
+      const d = c.onUtterance({ source: 'remote', text: tail, startMs: 1900, endMs: 3000 })
+      expect(d.type === 'revise' && d.question.text).toBe(`Как работает сборщик мусора? ${tail}`)
+      // Only the piece right behind the cut is its tail.
+      expect(c.onUtterance({ source: 'remote', text: 'угу да', startMs: 3100, endMs: 3400 }).type).not.toBe('revise')
+    }
+  })
+
+  it('without a press overlapping timestamps and short texts are not merged', () => {
+    for (const text of ['Как он работает в Java?', 'в Java']) {
+      const c = coord()
+      c.onUtterance({ source: 'remote', text: 'Как работает сборщик мусора?', startMs: 0, endMs: 2000 })
+      expect(c.onUtterance({ source: 'remote', text, startMs: 1900, endMs: 3000 }).type).not.toBe('revise')
+    }
+  })
+
   it('answer-now with nothing heard reports it instead of inventing a question', () => {
     expect(coord().manual('hotkey').type).toBe('ignore')
   })

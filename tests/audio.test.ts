@@ -115,6 +115,22 @@ describe('remote playback device', () => {
     expect(unsubscribe).toHaveBeenCalledOnce()
   })
 
+  it('cuts the phrase of the requested source only, and of nothing after stop', async () => {
+    const capture = new CaptureController()
+    await capture.start({ ...opts, systemDeviceId: 'sonar-chat' })
+    const token = vi.mocked(api.systemAudio.start).mock.calls[0][0]
+    for (let i = 0; i < 40; i++) onNative({ token, pcm: new Float32Array(320).fill(0.1).buffer })
+    const finals = () => vi.mocked(km.sendAudio).mock.calls.filter(([m]) => (m as { final: boolean }).final)
+    capture.cut(['user'])
+    expect(finals()).toHaveLength(0)
+    capture.cut(['remote', 'user'])
+    expect(finals()).toHaveLength(1)
+    expect(finals()[0][0]).toMatchObject({ source: 'remote', sessionId: 'session' })
+    await capture.stop()
+    capture.cut(['remote'])
+    expect(finals()).toHaveLength(1)
+  })
+
   it.each([null, 'sonar-chat'])('probes the same backend (%s) and releases it', async (deviceId) => {
     await probeLevel('remote', deviceId, 0)
     expect(media.getUserMedia).not.toHaveBeenCalled()

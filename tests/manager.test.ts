@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { setLang, t } from '@shared/i18n'
-import type { ChatRequest, Profile, ProviderConfig, Settings, StreamChunk } from '@shared/types'
+import type { ChatRequest, Profile, ProviderConfig, Settings, Source, StreamChunk } from '@shared/types'
 import { BudgetManager } from '../src/main/budget/budget'
 import type { ProviderAdapter } from '../src/main/providers/adapter'
 import { msgStatus, SessionManager, type ResolvedTarget } from '../src/main/session/manager'
@@ -32,9 +32,20 @@ class FakeAdapter implements ProviderAdapter {
   }
 }
 
-function setup(opts: { local?: boolean; cloudConsent?: boolean; delayMs?: number; failLocal?: boolean; offline?: boolean; history?: boolean } = {}) {
+interface SetupOpts {
+  local?: boolean
+  cloudConsent?: boolean
+  delayMs?: number
+  failLocal?: boolean
+  offline?: boolean
+  history?: boolean
+  autoAnswer?: boolean
+  settleSpeech?: (sources: Source[]) => Promise<void>
+}
+
+function setup(opts: SetupOpts = {}) {
   const settings: Settings = deepMerge(DEFAULT_SETTINGS, {
-    autoAnswer: true,
+    autoAnswer: opts.autoAnswer ?? true,
     history: opts.history ?? false,
     offline: opts.offline ?? false,
     consent: { cloud: opts.cloudConsent ?? false, history: opts.history ?? false }
@@ -76,7 +87,8 @@ function setup(opts: { local?: boolean; cloudConsent?: boolean; delayMs?: number
     newId: () => `id${++n}`,
     now: Date.now,
     emit: () => {},
-    log: () => {}
+    log: () => {},
+    settleSpeech: opts.settleSpeech
   })
   return { mgr, adapter, cloud, db }
 }
@@ -88,6 +100,197 @@ async function until(cond: () => boolean, ms = 2000) {
     await sleep(5)
   }
 }
+
+const heard = (mgr: SessionManager, text: string, startMs: number, endMs: number, source: Source = 'remote') =>
+  mgr.onSegment({ sessionId: mgr.snap.sessionId!, segmentId: `s${startMs}`, source, startMs, endMs, text, isFinal: true, lang: 'ru' })
+
+/** Each press waits until the test lets it through. */
+function presses() {
+  const waits: { sources: Source[]; finish: () => void; fail: () => void }[] = []
+  const settleSpeech = (sources: Source[]) =>
+    new Promise<void>((resolve, reject) => waits.push({ sources, finish: resolve, fail: () => reject(new Error('settle')) }))
+  return { waits, settleSpeech }
+}
+
+describe('answer-now during a phrase', () => {
+  const GC = 'Как работает сборщик мусора в Java?'
+  const THREADS = 'Чем отличается процесс от потока?'
+
+  it('waits for the phrase on screen and answers it, not the previous question', async () => {
+    const { waits, settleSpeech } = presses()
+    const { mgr, adapter } = setup({ autoAnswer: false, settleSpeech })
+    mgr.start({ mode: 'live' })
+    heard(mgr, GC, 0, 2000)
+    mgr.answerNow('say', 'hotkey')
+    await sleep(20)
+    expect(adapter.calls).toHaveLength(0)
+    heard(mgr, THREADS, 30_000, 32_000)
+    waits[0].finish()
+    await until(() => mgr.snap.answers.say?.status === 'done')
+    expect(mgr.snap.answers.say?.text).toBe(`answer for ${THREADS}`)
+  })
+
+  it('listens for its own voice only in practice mode', () => {
+    const { waits, settleSpeech } = presses()
+    const { mgr } = setup({ settleSpeech })
+    mgr.start({ mode: 'live' })
+    mgr.answerNow('say', 'hotkey')
+    mgr.start({ mode: 'practice' })
+    mgr.answerNow('say', 'hotkey')
+    expect(waits.map((w) => w.sources)).toEqual([['remote'], ['remote', 'user']])
+  })
+
+  it('answers what is known when the wait runs out or fails', async () => {
+    for (const end of ['finish', 'fail'] as const) {
+      const { waits, settleSpeech } = presses()
+      const { mgr } = setup({ autoAnswer: false, settleSpeech })
+      mgr.start({ mode: 'live' })
+      heard(mgr, GC, 0, 2000)
+      mgr.answerNow('say', 'hotkey')
+      waits[0][end]()
+      await until(() => mgr.snap.answers.say?.status === 'done')
+      expect(mgr.snap.answers.say?.text).toBe(`answer for ${GC}`)
+    }
+  })
+
+  it('a press without any speech says so', async () => {
+    const { mgr, adapter } = setup({ settleSpeech: async () => {} })
+    mgr.start({ mode: 'live' })
+    mgr.answerNow('say', 'hotkey')
+    await until(() => !!mgr.snap.notice)
+    expect(adapter.calls).toHaveLength(0)
+  })
+
+  it('repeated presses during the wait are one press, and auto-answer is not doubled', async () => {
+    const { waits, settleSpeech } = presses()
+    const { mgr, adapter } = setup({ delayMs: 15, settleSpeech })
+    mgr.start({ mode: 'live' })
+    mgr.answerNow('say', 'hotkey')
+    mgr.answerNow('say', 'manual')
+    expect(waits).toHaveLength(1)
+    heard(mgr, THREADS, 0, 2000)
+    waits[0].finish()
+    await until(() => mgr.snap.answers.say?.status === 'done' && mgr.snap.answers.points?.status === 'done')
+    expect(adapter.calls).toHaveLength(2)
+  })
+
+  it('auto-answer that already finished the phrase is not repeated either', async () => {
+    const { waits, settleSpeech } = presses()
+    const { mgr, adapter } = setup({ settleSpeech })
+    mgr.start({ mode: 'live' })
+    mgr.answerNow('say', 'hotkey')
+    heard(mgr, THREADS, 0, 2000)
+    await until(() => mgr.snap.answers.say?.status === 'done' && mgr.snap.answers.points?.status === 'done')
+    waits[0].finish()
+    await sleep(20)
+    expect(adapter.calls).toHaveLength(2)
+  })
+
+  it('a press after the answer still asks for another one', async () => {
+    const { mgr, adapter } = setup({ settleSpeech: async () => {} })
+    mgr.start({ mode: 'live' })
+    heard(mgr, THREADS, 0, 2000)
+    await until(() => mgr.snap.answers.say?.status === 'done' && mgr.snap.answers.points?.status === 'done')
+    mgr.answerNow('say', 'hotkey')
+    await until(() => adapter.calls.length === 4)
+  })
+
+  it('keeps answering when the rest of the question arrives with auto-answer off', async () => {
+    for (const start of ['Чем отличается процесс', 'Расскажите, чем отличается процесс от потока']) {
+      const { mgr } = setup({ autoAnswer: false, delayMs: 20, settleSpeech: async () => {} })
+      mgr.start({ mode: 'live' })
+      heard(mgr, start, 0, 2000)
+      mgr.answerNow('say', 'hotkey')
+      await until(() => mgr.snap.answers.say?.status === 'streaming')
+      heard(mgr, 'и какие бывают потоки', 1950, 4000)
+      await until(() => mgr.snap.activeQuestion?.revision === 2 && mgr.snap.answers.say?.status === 'done')
+      expect(mgr.snap.answers.say?.text).toBe(`answer for ${start} и какие бывают потоки`)
+    }
+  })
+
+  it('without a press the rest of the question does not start an answer with auto-answer off', async () => {
+    const { mgr, adapter } = setup({ autoAnswer: false, settleSpeech: async () => {} })
+    mgr.start({ mode: 'live' })
+    heard(mgr, 'Расскажите, чем отличается процесс от потока', 0, 2000)
+    heard(mgr, 'Какие бывают потоки?', 2100, 4000)
+    await sleep(20)
+    expect(mgr.snap.activeQuestion?.revision).toBe(2)
+    expect(mgr.snap.state).toBe('question_confirmed')
+    expect(adapter.calls).toHaveLength(0)
+  })
+
+  it('stopping during the wait drops the press', async () => {
+    const { waits, settleSpeech } = presses()
+    const { mgr, adapter } = setup({ autoAnswer: false, settleSpeech })
+    mgr.start({ mode: 'live' })
+    heard(mgr, GC, 0, 2000)
+    mgr.answerNow('say', 'hotkey')
+    mgr.stop()
+    waits[0].finish()
+    await sleep(20)
+    expect(adapter.calls).toHaveLength(0)
+    expect(mgr.snap.state).toBe('stopped')
+  })
+
+  it('a press from the old session neither blocks nor answers in the new one', async () => {
+    const { waits, settleSpeech } = presses()
+    const { mgr, adapter } = setup({ autoAnswer: false, settleSpeech })
+    mgr.start({ mode: 'live' })
+    heard(mgr, GC, 0, 2000)
+    mgr.answerNow('say', 'hotkey')
+    mgr.start({ mode: 'live' })
+    heard(mgr, THREADS, 0, 2000)
+    mgr.answerNow('say', 'hotkey')
+    expect(waits).toHaveLength(2)
+    waits[0].finish()
+    await sleep(20)
+    expect(adapter.calls).toHaveLength(0)
+    waits[1].finish()
+    await until(() => mgr.snap.answers.say?.status === 'done')
+    expect(mgr.snap.answers.say?.text).toBe(`answer for ${THREADS}`)
+  })
+
+  it('a later action of the user replaces the waiting press', async () => {
+    const actions: [string, (mgr: SessionManager) => void, number][] = [
+      ['next question', (mgr) => mgr.nextQuestion(), 0],
+      ['typed question', (mgr) => mgr.askTyped('Что такое индекс в базе данных?'), 2],
+      ['edited question', (mgr) => mgr.editQuestion('Что такое индекс в базе данных?'), 2]
+    ]
+    for (const [name, act, calls] of actions) {
+      const { waits, settleSpeech } = presses()
+      const { mgr, adapter } = setup({ autoAnswer: false, settleSpeech })
+      mgr.start({ mode: 'live' })
+      heard(mgr, GC, 0, 2000)
+      mgr.answerNow('say', 'hotkey')
+      act(mgr)
+      heard(mgr, 'Мы сейчас используем микросервисную архитектуру в компании', 30_000, 32_000)
+      waits[0].finish()
+      await sleep(60)
+      expect(adapter.calls, name).toHaveLength(calls)
+    }
+  })
+
+  it('does not wait while paused', async () => {
+    const { waits, settleSpeech } = presses()
+    const { mgr } = setup({ autoAnswer: false, settleSpeech })
+    mgr.start({ mode: 'live' })
+    heard(mgr, GC, 0, 2000)
+    mgr.pause()
+    mgr.answerNow('say', 'hotkey')
+    expect(waits).toHaveLength(0)
+    await until(() => mgr.snap.answers.say?.status === 'done')
+  })
+
+  it('«more» on the active question does not wait', async () => {
+    const { waits, settleSpeech } = presses()
+    const { mgr } = setup({ settleSpeech })
+    mgr.start({ mode: 'live' })
+    heard(mgr, GC, 0, 2000)
+    mgr.answerNow('deep', 'hotkey')
+    expect(waits).toHaveLength(0)
+    await until(() => mgr.snap.answers.deep?.status === 'done')
+  })
+})
 
 describe('SessionManager', () => {
   it('typed question yields say + points and settles in answer_ready', async () => {

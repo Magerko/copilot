@@ -52,6 +52,7 @@ import { ProviderRegistry } from './providers/registry'
 import { runStream } from './providers/runner'
 import { Ocr } from './screen/ocr'
 import { msgStatus, SessionManager } from './session/manager'
+import { SpeechSettler } from './session/settle'
 import { Db } from './storage/db'
 import { redact, redactDeep } from './storage/redact'
 import { SecretStore } from './storage/secrets'
@@ -99,6 +100,14 @@ let overlay: BrowserWindow | null = null
 let picker: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
+const settler = new SpeechSettler({
+  cut: (id, sources) => {
+    if (!dashboard || dashboard.isDestroyed()) return false
+    dashboard.webContents.send('km:capture', { action: 'cut', id, sources })
+    return true
+  },
+  transcribed: (sources) => asr.settled(sources)
+})
 const shortcutConflicts: string[] = []
 // The last ASR environment check, for the diagnostics report.
 let lastEnv: EnvFacts | null = null
@@ -686,6 +695,9 @@ function registerIpc(): void {
       })
     }
   )
+  ipcMain.on('km:audio-cut', (e, id: number) => {
+    if (e.sender === dashboard?.webContents) settler.acknowledge(id)
+  })
   ipcMain.on('km:csp', (_e, m: { url: string; directive: string }) => {
     log('renderer_blocked', { url: String(m.url).split('?')[0].slice(0, 200), by: 'csp', directive: String(m.directive).slice(0, 40) })
   })
@@ -885,6 +897,7 @@ app.whenReady().then(() => {
     now: Date.now,
     emit,
     log,
+    settleSpeech: (sources) => settler.settle(sources),
     outcome: (providerId, model, ok) => {
       const key = `${providerId}/${model}`
       if (registry.textOk.get(key) === ok) return

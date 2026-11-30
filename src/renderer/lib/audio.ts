@@ -122,6 +122,11 @@ export class Vad {
     if (this.active) this.finish(false)
   }
 
+  /** Answer-now ends the phrase here; one with too little speech to keep goes on, or its first words would be lost. */
+  cut(): void {
+    if (this.active && this.speech >= this.cfg.minSpeechFrames) this.finish(false)
+  }
+
   private finish(trimTail: boolean): void {
     const keep = trimTail ? this.frames.slice(0, this.frames.length - Math.floor(this.cfg.hangoverFrames * 0.6)) : this.frames
     const u = { id: this.id, startAt: this.startAt, pcm: toInt16(keep) }
@@ -202,6 +207,10 @@ export class CaptureController {
     navigator.mediaDevices.removeEventListener('devicechange', this.onDeviceChange)
     for (const src of Object.keys(this.channels) as Source[]) await this.close(src, true)
     this.opts = null
+  }
+
+  cut(sources: Source[]): void {
+    for (const src of sources) this.channels[src]?.vad.cut()
   }
 
   private async open(source: Source): Promise<void> {

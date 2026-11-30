@@ -71,6 +71,55 @@ describe('VAD partials use a sliding window', () => {
   })
 })
 
+describe('cutting a phrase for answer-now', () => {
+  function live(cut: (vad: InstanceType<typeof mod.Vad>, spoken: number) => void) {
+    const finals: Utterance[] = []
+    const vad = new mod.Vad(
+      () => {},
+      (u) => finals.push(u)
+    )
+    let f = 0
+    for (let i = 0; i < 50; i++) vad.push(silence(), f++ * 20)
+    for (let i = 0; i < 200; i++) {
+      vad.push(speech(i), f++ * 20)
+      cut(vad, i + 1)
+    }
+    for (let i = 0; i < 60; i++) vad.push(silence(), f++ * 20)
+    return finals
+  }
+
+  it('emits what has been said and goes on with the rest, losing nothing', () => {
+    const whole = live(() => {})
+    const finals = live((vad, spoken) => spoken === 100 && vad.cut())
+    expect(finals).toHaveLength(2)
+    expect(finals[0].id).not.toBe(finals[1].id)
+    expect(finals[0].pcm.length + finals[1].pcm.length).toBe(whole[0].pcm.length)
+    const end = finals[0].startAt + finals[0].pcm.length / 16
+    expect(Math.abs(finals[1].startAt - end)).toBeLessThan(100)
+  })
+
+  it('leaves a phrase that has only just begun alone', () => {
+    const finals = live((vad, spoken) => spoken === 8 && vad.cut())
+    expect(finals).toHaveLength(1)
+    expect(finals[0].pcm.length).toBe(live(() => {})[0].pcm.length)
+  })
+
+  it('does nothing in silence and on a repeated press', () => {
+    const finals = live((vad, spoken) => {
+      if (spoken === 100) for (let i = 0; i < 3; i++) vad.cut()
+    })
+    expect(finals).toHaveLength(2)
+    const quiet: Utterance[] = []
+    const vad = new mod.Vad(
+      () => {},
+      (u) => quiet.push(u)
+    )
+    for (let i = 0; i < 50; i++) vad.push(silence(), i * 20)
+    vad.cut()
+    expect(quiet).toHaveLength(0)
+  })
+})
+
 describe('end of speech setting', () => {
   it('keeps the original 700 ms hangover by default', () => {
     expect(mod.vadConfig().hangoverFrames).toBe(35)
