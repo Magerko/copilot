@@ -36,6 +36,7 @@ import type {
   Source
 } from '@shared/types'
 import { AsrAssets, type AsrBackend } from './asr/assets'
+import { fallbackNotifier } from './audioNotice'
 import { NativeLoopback } from './audio/loopback'
 import { SYSTEM_FALLBACK } from '@shared/loopback'
 import { AsrManager } from './asr/manager'
@@ -714,8 +715,10 @@ function registerIpc(): void {
     sessionMgr.setLevel(m.source, m.rms)
     emit()
   })
+  const noteFallback = fallbackNotifier(sessionMgr)
   ipcMain.on('km:audio-status', (_e, m: { source: Source; state: 'ok' | 'off' | 'warn' | 'error'; k: string; v?: Record<string, string | number> }) => {
     sessionMgr.setStatus(m.source === 'user' ? 'mic' : 'system', msgStatus(m.state, String(m.k).slice(0, 400), m.v && typeof m.v === 'object' ? m.v : undefined))
+    noteFallback({ ...m, k: String(m.k).slice(0, 400), v: m.v && typeof m.v === 'object' ? m.v : undefined })
     if (m.state === 'error') log('audio_error', m)
     else if (m.k === SYSTEM_FALLBACK) log('audio_fallback', m)
   })

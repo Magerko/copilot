@@ -1,7 +1,7 @@
 import { t, tk } from '@shared/i18n'
 import { createHash } from 'node:crypto'
 import { accessSync, constants, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
-import { delimiter, join } from 'node:path'
+import { delimiter, isAbsolute, join } from 'node:path'
 import { spawn } from 'node:child_process'
 import type { FetchFn } from '../providers/adapter'
 
@@ -105,7 +105,8 @@ export class AsrAssets {
     const local = join(this.root, 'metal')
     const own = existsSync(local) ? findFile(local, 'whisper-server') : null
     if (own && isExecutable(own)) return own
-    const dirs = [...(this.env.PATH ?? '').split(delimiter).filter(Boolean), ...MAC_BIN_DIRS]
+    // A relative PATH entry ("." or "bin") would run whatever sits in the current directory, so I skip it.
+    const dirs = [...(this.env.PATH ?? '').split(delimiter).filter((d) => d && isAbsolute(d)), ...MAC_BIN_DIRS]
     return dirs.map((d) => join(d, 'whisper-server')).find(isExecutable) ?? null
   }
 
