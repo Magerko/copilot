@@ -42,7 +42,8 @@ export class RemotePolicy {
   }
 
   ended(failed: LoopbackFailure | null, livedMs: number): 'reopen' | 'fallback' | 'error' {
-    if (this.viaHelper && failed && failed !== 'device') {
+    // Same rule as in startFailed: a device last seen missing is waited for, never swapped for all Windows audio.
+    if (this.viaHelper && failed && failed !== 'device' && !this.deviceLost) {
       if (++this.crashes <= HELPER_RESTARTS) return 'reopen'
       this.fallback = failed
       return 'fallback'

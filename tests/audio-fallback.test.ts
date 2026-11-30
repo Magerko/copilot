@@ -581,4 +581,29 @@ describe('RemotePolicy', () => {
     expect(p.ended('device', 100)).toBe('error')
     expect(p.fallback).toBeNull()
   })
+
+  it('waits for a device that is gone instead of falling back when the helper breaks', () => {
+    const p = new RemotePolicy('d')
+    p.devicePresent(false)
+    for (let i = 0; i < HELPER_RESTARTS + 1; i++) expect(p.ended('helper_failed', 100)).toBe('reopen')
+    expect(p.fallback).toBeNull()
+    expect(p.viaHelper).toBe(true)
+  })
+
+  it('still gives up on a missing device that keeps ending at once', () => {
+    const p = new RemotePolicy('d')
+    p.devicePresent(false)
+    for (let i = 0; i < EARLY_ENDS; i++) expect(p.ended('helper_failed', 100)).toBe('reopen')
+    expect(p.ended('helper_failed', 100)).toBe('error')
+    expect(p.fallback).toBeNull()
+  })
+
+  it('falls back after a broken helper once the device is known to be present', () => {
+    const p = new RemotePolicy('d')
+    p.devicePresent(false)
+    p.devicePresent(true)
+    for (let i = 0; i < HELPER_RESTARTS; i++) expect(p.ended('helper_failed', 100)).toBe('reopen')
+    expect(p.ended('helper_failed', 100)).toBe('fallback')
+    expect(p.fallback).toBe('helper_failed')
+  })
 })
