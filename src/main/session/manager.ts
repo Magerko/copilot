@@ -736,7 +736,8 @@ export class SessionManager {
     if (ev.kind !== 'points' && this.board.isActive(ev.questionId, ev.revision)) this.answeredAt = this.d.now()
     if (this.persist && ev.status !== 'stale') this.d.db.upsertAnswer(ev)
     this.inflight.delete(ev.answerId)
-    if (this.board.isActive(ev.questionId, ev.revision) && ![...this.inflight.values()].some((f) => f.questionId === ev.questionId)) {
+    // The last events of a stopped session still arrive, also after the next one has started.
+    if (this.snap.sessionId === ev.sessionId && this.board.isActive(ev.questionId, ev.revision) && ![...this.inflight.values()].some((f) => f.questionId === ev.questionId)) {
       this.snap.state = ev.status === 'error' || ev.status === 'blocked' ? 'error' : 'answer_ready'
     }
     this.d.emit()

@@ -1167,6 +1167,32 @@ describe('answer-now pressed again', () => {
   })
 })
 
+describe('stop while an answer is being written', () => {
+  it('leaves the session stopped', async () => {
+    for (const end of ['stop', 'panic'] as const) {
+      const { mgr } = setup({ delayMs: 20 })
+      mgr.start({ mode: 'live' })
+      heard(mgr, 'Как работает сборщик мусора в Java?', 0, 2000)
+      await until(() => !!mgr.snap.answers.say?.text)
+      mgr[end]()
+      expect(mgr.snap.state).toBe('stopped')
+      await sleep(100)
+      expect(mgr.snap.state).toBe('stopped')
+      expect(mgr.snap.answers.say?.status).toBe('cancelled')
+    }
+  })
+
+  it('does not touch the state of the next session', async () => {
+    const { mgr } = setup({ delayMs: 20 })
+    mgr.start({ mode: 'live' })
+    heard(mgr, 'Как работает сборщик мусора в Java?', 0, 2000)
+    await until(() => !!mgr.snap.answers.say?.text)
+    mgr.start({ mode: 'live' })
+    await sleep(100)
+    expect(mgr.snap.state).toBe('listening')
+  })
+})
+
 describe('SessionManager', () => {
   it('typed question yields say + points and settles in answer_ready', async () => {
     const { mgr } = setup()
