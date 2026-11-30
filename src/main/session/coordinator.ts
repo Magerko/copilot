@@ -26,6 +26,9 @@ export interface CoordinatorOptions {
   /** A question split by VAD into several utterances: gap below this merges them. */
   continuationGapMs: number
   followUpWindowMs: number
+  /** A question that has grown this long is not added to any more: it is a monologue by now. */
+  maxChars: number
+  maxSpanMs: number
 }
 
 export const DEFAULT_COORDINATOR: CoordinatorOptions = {
@@ -33,7 +36,9 @@ export const DEFAULT_COORDINATOR: CoordinatorOptions = {
   dupWindowMs: 20_000,
   dupThreshold: 0.85,
   continuationGapMs: 3_500,
-  followUpWindowMs: 30_000
+  followUpWindowMs: 30_000,
+  maxChars: 1000,
+  maxSpanMs: 60_000
 }
 
 // The end of a cut phrase and the start of its tail are timed by different clocks.
@@ -76,11 +81,15 @@ export class QuestionCoordinator {
   /** Whether a phrase that is still being spoken may turn out to be the rest of the waiting question. */
   mayContinueWaiting(source: Source, startMs: number, partial: string): boolean {
     const held = this.lastHeld()
-    if (held?.u.source !== source) return false
+    if (held?.u.source !== source || !this.fits(held.text, held.u.startMs, startMs)) return false
     const gap = startMs - held.u.endMs
     if (gap >= 0 && gap <= this.opts.continuationGapMs) return true
     const { kind, confidence } = classify(partial)
     return kind === 'follow_up' && confidence === 'high' && gap <= this.opts.followUpWindowMs
+  }
+
+  private fits(text: string, startMs: number, endMs: number): boolean {
+    return text.length <= this.opts.maxChars && endMs - startMs <= this.opts.maxSpanMs
   }
 
   private lastHeld() {
@@ -135,9 +144,9 @@ export class QuestionCoordinator {
       }
       // The rest of a question that waits belongs to it, not to the one being read.
       const more = gap >= 0 && gap <= this.opts.continuationGapMs && kind !== 'unknown'
-      if (more || (kind === 'follow_up' && confidence === 'high' && gap <= this.opts.followUpWindowMs)) {
+      const full = `${waiting.text} ${more ? '' : '→ '}${text}`
+      if ((more || (kind === 'follow_up' && confidence === 'high' && gap <= this.opts.followUpWindowMs)) && this.fits(full, waiting.u.startMs, u.endMs)) {
         tracked.consumed = true
-        const full = `${waiting.text} ${more ? '' : '→ '}${text}`
         return this.propose(full, { ...u, text: full, startMs: waiting.u.startMs }, mergeKind(waiting.kind, more ? kind : waiting.kind), true, waiting)
       }
     }
@@ -146,8 +155,8 @@ export class QuestionCoordinator {
       const tail = a.endMs === this.cutEndMs && Math.abs(gap) <= CLOCK_JITTER_MS
       // Once answered, the question is final: merging later speech into it would wipe the answer being read.
       const open = a.status !== 'answered'
-      const joins = tail || (gap >= 0 && gap <= this.opts.continuationGapMs && kind !== 'unknown')
       const full = `${a.text} ${text}`
+      const joins = tail || (gap >= 0 && gap <= this.opts.continuationGapMs && kind !== 'unknown' && this.fits(full, a.startMs, u.endMs))
       const revisable = open && (tail ? allow !== 'none' : allow === 'any')
       if (revisable && joins) {
         tracked.consumed = true
@@ -156,6 +165,7 @@ export class QuestionCoordinator {
       // In practice mode my own voice soon after the answer is me reading it aloud, not more of the question.
       if (joins && (kind !== 'unknown' || open) && u.source === 'remote') rest = full
       if (kind === 'follow_up' && confidence === 'high' && u.startMs - a.endMs <= this.opts.followUpWindowMs) {
+        if (!this.fits(a.text, a.startMs, u.endMs)) return this.ask(text, u, kind, tracked, hold)
         const full = `${a.text} → ${text}`
         if (!revisable) return this.ask(full, { ...u, text: full }, a.kind, tracked, hold)
         tracked.consumed = true

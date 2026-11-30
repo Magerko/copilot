@@ -305,6 +305,48 @@ describe('QuestionCoordinator', () => {
       expect(c.mayContinueWaiting('remote', 3000, 'и')).toBe(false)
     })
 
+    it('a monologue does not grow a waiting question without end or swallow the questions in it', () => {
+      const c = answered()
+      c.onUtterance(say(THREADS, 10_000, 12_000), true)
+      const phrase = (i: number) => `И вот в нашем проекте мы используем много сервисов ${'абвгдежзик'[i % 10].repeat(5)}${i}`
+      const texts: string[] = []
+      let at = 12_500
+      for (let i = 0; i < 240; i++, at += 5000) {
+        c.onUtterance(say(i % 60 === 59 ? `Каким образом настроен ${'лмнопрстуф'[Math.floor(i / 60)].repeat(6)} в проекте?` : phrase(i), at, at + 4500), true)
+        texts.push(...c.candidates.map((x) => x.text))
+      }
+      expect(Math.max(...texts.map((x) => x.length))).toBeLessThanOrEqual(DEFAULT_COORDINATOR.maxChars)
+      expect(c.candidates).toHaveLength(3)
+      for (const [i, x] of c.candidates.entries()) expect(x.text.startsWith(`Каким образом настроен ${'мно'[i].repeat(6)} в проекте?`)).toBe(true)
+      const m = c.manual('hotkey')
+      expect(m.type === 'new' && m.question.text.length).toBeLessThanOrEqual(1200)
+    })
+
+    it('a waiting question stops growing by length and by time', () => {
+      const long = answered()
+      long.onUtterance(say(THREADS, 10_000, 12_000), true)
+      const rest = 'и ещё '.repeat(170)
+      expect(long.onUtterance(say(rest, 13_000, 15_000), true).type).toBe('ignore')
+      expect(long.mayContinueWaiting('remote', 13_000, rest)).toBe(true)
+
+      const old = answered()
+      old.onUtterance(say(THREADS, 10_000, 60_000), true)
+      expect(old.mayContinueWaiting('remote', 61_000, 'и')).toBe(true)
+      expect(old.onUtterance(say('и какие бывают планировщики задач', 61_000, 70_001), true).type).toBe('ignore')
+      expect(old.onUtterance(say('и какие бывают планировщики задач', 61_000, 70_000), true).type).toBe('candidate')
+      expect(old.mayContinueWaiting('remote', 71_000, 'и')).toBe(false)
+    })
+
+    it('the active question does not grow without end either', () => {
+      const c = coord()
+      c.onUtterance(say(GC, 0, 2000))
+      for (let i = 0; i < 60; i++) c.onUtterance(say(`и ещё про ${'абвгдежзик'[i % 10].repeat(5)}${i} расскажите нам`, 2500 + i * 5000, 7000 + i * 5000))
+      expect(c.active?.text.startsWith(`${GC} и ещё про`)).toBe(true)
+      expect(c.active!.endMs - c.active!.startMs).toBeLessThanOrEqual(60_000)
+      const why = c.onUtterance(say('А почему именно так?', c.active!.endMs + 20_000, c.active!.endMs + 22_000))
+      expect(why.type === 'new' && why.question.text).toBe('А почему именно так?')
+    })
+
     it('a new question drops candidates heard before it', () => {
       const c = coord()
       c.onUtterance(say('чем занимались', 0, 1000))

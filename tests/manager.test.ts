@@ -820,8 +820,8 @@ describe('requests while the interviewer goes on talking', () => {
     const slow = await talk({ press: false, firstTokenMs: 20_000 })
     const fast = await talk({ press: false })
     await tick(300_000)
-    // At most one answer (say and points) per reading time, and a few restarts of a slow one.
-    for (const s of [broken, slow, fast]) expect(s.calls()).toBeLessThanOrEqual(18)
+    // Three restarts at most, and then no more than one answer per reading time while the question may still grow.
+    for (const s of [broken, slow, fast]) expect(s.calls()).toBeLessThanOrEqual(10)
   })
 })
 
