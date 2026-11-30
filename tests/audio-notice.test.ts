@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { fallbackNotifier } from '../src/main/audioNotice'
-import { setLang, tMsg } from '../src/shared/i18n'
+import { setLang, tMsg, UI_LANGS } from '../src/shared/i18n'
 import { LOOPBACK_REASON, SYSTEM_FALLBACK } from '../src/shared/loopback'
 import type { StatusMsg } from '../src/shared/types'
 
@@ -28,6 +28,57 @@ beforeEach(() => {
   writes = []
   stopCbs = []
   notify = fallbackNotifier({ snap, onStop: (cb) => stopCbs.push(cb), warn: (m) => writes.push(m) })
+})
+
+describe('the overlay warning about a selected device that is gone', () => {
+  const gone = { source: 'remote' as const, state: 'error', k: 'звук собеседника недоступен: {msg}', v: { msg: LOOPBACK_REASON.device } }
+  const unplugged = { source: 'remote' as const, state: 'warn', k: '{why} — переподключаюсь…', v: { why: 'устройство отключено' } }
+  const back = { ...unplugged, v: { why: 'устройство подключено' } }
+
+  it('appears once when the device goes and leaves when it is captured again', () => {
+    notify(ok)
+    notify(unplugged)
+    expect(shown()).toBeNull()
+    notify(gone)
+    notify(gone)
+    expect(shown()).toContain('the selected playback device is unavailable')
+    notify(back)
+    expect(writes).toHaveLength(1)
+    notify(ok)
+    expect(shown()).toBeNull()
+  })
+
+  it('is there from the start when the device is missing already, in every language', () => {
+    notify(gone)
+    const texts = UI_LANGS.map((l) => (setLang(l), shown()))
+    expect(new Set(texts).size).toBe(4)
+    expect(texts).toContain(
+      'Собеседника не слышно: выбранное устройство воспроизведения недоступно. Подключите его, и звук вернётся сам; другое устройство из «Настройки → Речь и звук» включится со следующей сессии.'
+    )
+  })
+
+  it('leaves on pause and with the session, and stays out of the way outside one and for the microphone', () => {
+    notify(gone)
+    notify({ source: 'remote', state: 'off', k: 'пауза' })
+    expect(shown()).toBeNull()
+    notify(gone)
+    stopSession()
+    expect(shown()).toBeNull()
+    const before = writes.length
+    notify(gone)
+    snap.sessionId = 's2'
+    notify({ ...gone, source: 'user' as never })
+    expect(writes).toHaveLength(before)
+  })
+
+  it('takes over from the fallback and back', () => {
+    notify(fallback)
+    notify(gone)
+    expect(shown()).not.toContain('ALL Windows audio')
+    expect(shown()).toContain('cannot be heard')
+    notify(fallback)
+    expect(shown()).toContain('ALL Windows audio')
+  })
 })
 
 describe('the overlay warning about all Windows audio', () => {

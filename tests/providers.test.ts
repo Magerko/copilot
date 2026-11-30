@@ -126,6 +126,37 @@ const req: ChatRequest = {
 }
 const noSleep = { sleep: async () => {} }
 
+describe('a key that Gemini rejects', () => {
+  const body = (message: string, reason?: string) => ({
+    error: {
+      code: 400,
+      message,
+      status: 'INVALID_ARGUMENT',
+      ...(reason && { details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason, domain: 'googleapis.com' }] })
+    }
+  })
+  const code = (b: unknown, status = 400) => fromHttp(status, typeof b === 'string' ? b : JSON.stringify(b)).appError.code
+  const wrongKey = body('API key not valid. Please pass a valid API key.', 'API_KEY_INVALID')
+
+  it('is a problem of the key, also in the array form of the OpenAI-compatible endpoint', () => {
+    expect(code(wrongKey)).toBe('auth')
+    expect(code([wrongKey])).toBe('auth')
+    expect(code(body('API key expired. Please renew the API key.', 'API_KEY_INVALID'))).toBe('auth')
+    expect(fromHttp(400, JSON.stringify(wrongKey)).appError).toMatchObject({ status: 400, detail: 'API key not valid. Please pass a valid API key.' })
+  })
+
+  it('every other 400 stays what it was', () => {
+    expect(code(body('Request contains an invalid argument.'))).toBe('bad_request')
+    expect(code(body('Unknown name "thinkingConfig"', 'FIELD_VIOLATION'))).toBe('bad_request')
+    expect(code(body('The prompt says API_KEY_INVALID'))).toBe('bad_request')
+    expect(code('API_KEY_INVALID')).toBe('bad_request')
+    expect(code({ error: { message: 'x', details: 'API_KEY_INVALID' } })).toBe('bad_request')
+    expect(code({ error: { message: 'x', details: [null] } })).toBe('bad_request')
+    expect(code(body('credit balance is too low'))).toBe('quota')
+    expect(code(wrongKey, 500)).toBe('server')
+  })
+})
+
 describe.each(['openai', 'anthropic', 'gemini'] as ProviderProtocol[])('%s adapter', (proto) => {
   it('streams text and usage', async () => {
     mode = 'ok'

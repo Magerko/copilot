@@ -71,8 +71,6 @@ const MAX_REVISIONS = 4
 // A phrase lasts 20 s at most; past this its final has been lost.
 const PHRASE_LIMIT_MS = 35_000
 
-const CLOUD_DENIED = tk('Отправка в облако не разрешена — включите её в «Приватность» или выберите локальную модель')
-
 export function msgStatus(state: ComponentStatus['state'], k: string, v?: Record<string, string | number>): ComponentStatus {
   return { state, label: tMsg(k, v), msg: { k, v } }
 }
@@ -86,6 +84,7 @@ export function emptySnapshot(): AppSnapshot {
     listening: false,
     activeQuestion: null,
     candidates: [],
+    waiting: [],
     answers: {},
     recentQuestions: [],
     partial: {},
@@ -171,6 +170,7 @@ export class SessionManager {
       listening: true,
       activeQuestion: null,
       candidates: [],
+      waiting: [],
       answers: {},
       recentQuestions: [],
       partial: {},
@@ -203,7 +203,7 @@ export class SessionManager {
     this.cancelPress()
     this.cancelAll()
     if (this.persist) this.d.db.endSession(this.snap.sessionId)
-    Object.assign(this.snap, { sessionId: null, state: 'stopped', listening: false, partial: {}, candidates: [] })
+    Object.assign(this.snap, { sessionId: null, state: 'stopped', listening: false, partial: {}, candidates: [], waiting: [] })
     // Capture statuses come from the renderer only while it captures; after stop nothing else would reset them, so I do it here.
     this.snap.status.mic = off()
     this.snap.status.system = off()
@@ -528,6 +528,7 @@ export class SessionManager {
     const a = c?.active ?? null
     this.snap.activeQuestion = a ? { questionId: a.questionId, revision: a.revision, text: a.text, source: a.source, kind: a.kind, trigger: a.trigger } : null
     this.snap.candidates = c?.candidates ?? []
+    this.snap.waiting = c?.waitingIds ?? []
     this.snap.recentQuestions = (c?.questions ?? [])
       .filter((q) => q.questionId !== a?.questionId)
       .slice(-6)
@@ -634,7 +635,9 @@ export class SessionManager {
       return
     }
     if (!initial.isLocal && !s.consent.cloud) {
-      this.finish({ ...base, status: 'blocked', error: appError('unsupported', t(CLOUD_DENIED)) }, publish)
+      // The heading of 'unsupported' would blame the model.
+      const error = { ...appError('unsupported', t('включите её в «Приватность» или выберите локальную модель')), message: t('Отправка в облако не разрешена') }
+      this.finish({ ...base, status: 'blocked', error }, publish)
       onFirstToken?.()
       return
     }
@@ -714,7 +717,15 @@ export class SessionManager {
         const cost = release(res.usage)
         ev = { ...ev, text: res.text, status: 'done', latencyMs: res.latencyMs, firstTokenMs: res.firstTokenMs, usage: res.usage, usageCostUsd: cost }
         this.d.db.addUsage(this.d.newId(), this.persist ? q.sessionId : null, target.cfg.id, target.model, res.usage.inputTokens, res.usage.outputTokens, cost)
-        this.d.outcome?.(target.cfg.id, target.model, true)
+        this.d.outcome?.(target.cfg.id, target.model, !!res.text.trim())
+        if (!res.text.trim()) {
+          // It has been paid for, but a silent «done» with nothing to read looks like a hang.
+          const error = { ...appError('unknown', t('лимит мог уйти на размышления — повторите или выберите другую модель')), message: t('Модель вернула пустой ответ') }
+          this.d.log('answer_empty', { provider: target.cfg.id, model: target.model, kind, usage: res.usage })
+          this.finish({ ...ev, status: 'error', error }, publish)
+          onFirstToken?.()
+          return
+        }
         this.finish(ev, publish)
         if (kind === 'say' || kind === 'screen') this.coord?.markAnswered(q.questionId, q.revision)
         return
@@ -766,7 +777,8 @@ export class SessionManager {
       this.board.isActive(ev.questionId, ev.revision) &&
       ![...this.inflight.values()].some((f) => f.questionId === ev.questionId)
     ) {
-      this.snap.state = ev.status === 'error' || ev.status === 'blocked' ? 'error' : 'answer_ready'
+      // On pause nothing is captured, and the end of an answer does not change that.
+      this.snap.state = !this.snap.listening ? 'paused' : ev.status === 'error' || ev.status === 'blocked' ? 'error' : 'answer_ready'
     }
     this.d.emit()
   }

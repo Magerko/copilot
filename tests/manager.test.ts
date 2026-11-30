@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { setLang, t, tMsg } from '@shared/i18n'
+import { setLang, t, tMsg, UI_LANGS } from '@shared/i18n'
 import { LOOPBACK_REASON, SYSTEM_FALLBACK, SYSTEM_FALLBACK_NOTICE } from '@shared/loopback'
 import type { ChatRequest, Profile, ProviderConfig, Settings, Source, StreamChunk } from '@shared/types'
 import { fallbackNotifier } from '../src/main/audioNotice'
@@ -523,6 +523,18 @@ describe('a question held while the answer is read, with auto-answer', () => {
     expect(mgr.snap.candidates).toHaveLength(0)
     await tick(10 * HOLD)
     expect(adapter.calls).toHaveLength(6)
+  })
+
+  it('the snapshot names them in the order they will be answered in, and none after the session', async () => {
+    const { mgr, active } = await waiting()
+    heard(mgr, INDEX, 12_000, 13_000)
+    const [first, last] = mgr.snap.candidates
+    expect(mgr.snap.waiting).toEqual([first.questionId, last.questionId])
+    await tick(HOLD + 200)
+    expect(active()).toBe(first.text)
+    expect(mgr.snap.waiting).toEqual([last.questionId])
+    mgr.stop()
+    expect(mgr.snap.waiting).toEqual([])
   })
 
   it('a question heard while the next one is being answered takes its place at the end', async () => {
@@ -1246,6 +1258,37 @@ describe('the warning about all Windows audio beside ordinary notices', () => {
   })
 })
 
+describe('an answer that ends on pause', () => {
+  const done = (mgr: SessionManager) => mgr.snap.answers.say?.status === 'done' && mgr.snap.answers.points?.status === 'done'
+
+  it('leaves the session paused, whether it began before the pause or on it', async () => {
+    const { mgr } = setup({ delayMs: 10, settleSpeech: quiet })
+    mgr.start({ mode: 'live' })
+    heard(mgr, 'Как работает сборщик мусора в Java?', 0, 2000)
+    await until(() => !!mgr.snap.answers.say?.text)
+    mgr.pause()
+    await until(() => done(mgr))
+    expect(mgr.snap.state).toBe('paused')
+
+    mgr.answerNow('say', 'hotkey')
+    expect(mgr.snap.state).toBe('generating')
+    await until(() => done(mgr))
+    expect(mgr.snap.state).toBe('paused')
+    mgr.resume()
+    expect(mgr.snap.state).toBe('answer_ready')
+  })
+
+  it('that fails leaves it paused too, and the error stays on screen', async () => {
+    const { mgr } = setup({ local: false, cloudConsent: false, settleSpeech: quiet })
+    mgr.start({ mode: 'live' })
+    mgr.pause()
+    mgr.askTyped('Что такое индекс в базе данных?')
+    await until(() => mgr.snap.answers.say?.status === 'blocked')
+    expect(mgr.snap.state).toBe('paused')
+    expect(mgr.snap.answers.say?.error).toBeTruthy()
+  })
+})
+
 describe('stop while an answer is being written', () => {
   it('leaves the session stopped', async () => {
     for (const end of ['stop', 'panic'] as const) {
@@ -1289,6 +1332,40 @@ describe('SessionManager', () => {
     mgr.askTyped('Почему вы ушли с прошлой работы?')
     await until(() => mgr.snap.answers.say?.status === 'blocked')
     expect(adapter.calls).toHaveLength(0)
+  })
+
+  it('an empty answer is an error that says so, and it is still paid for', async () => {
+    const { mgr, adapter, db } = setup()
+    const paid = vi.spyOn(db, 'addUsage')
+    adapter.stream = async function* () {
+      yield { type: 'text', text: ' ' }
+      yield { type: 'usage', inputTokens: 10, outputTokens: 220 }
+    }
+    mgr.start({ mode: 'practice' })
+    mgr.askTyped('Что такое индекс в базе данных?')
+    await until(() => mgr.snap.answers.say?.status === 'error' && mgr.snap.answers.points?.status === 'error')
+    expect(mgr.snap.answers.say?.error?.message).toBe(t('Модель вернула пустой ответ'))
+    expect(mgr.snap.state).toBe('error')
+    expect(paid).toHaveBeenCalledTimes(2)
+    expect(paid.mock.calls[0].slice(4, 6)).toEqual([10, 220])
+  })
+
+  it('a missing cloud consent is named as such, not as a feature the model lacks', async () => {
+    const { mgr } = setup({ local: false, cloudConsent: false })
+    mgr.start({ mode: 'practice' })
+    const seen = UI_LANGS.map((l) => {
+      setLang(l)
+      mgr.askTyped(`Почему вы ушли с прошлой работы, ${l}?`)
+      return mgr.snap.answers.say?.error
+    })
+    setLang('ru')
+    expect(seen.map((e) => e?.message)).toContain('Отправка в облако не разрешена')
+    expect(new Set(seen.map((e) => `${e?.message} — ${e?.detail}`)).size).toBe(4)
+    for (const l of UI_LANGS) {
+      setLang(l)
+      for (const e of seen) expect(e?.message).not.toBe(t('Функция не поддерживается моделью'))
+    }
+    setLang('en')
   })
 
   it('a newer question replaces the streaming answer; old text never shows up', async () => {

@@ -77,3 +77,76 @@ describe('bulletLines', () => {
     expect(bulletLines('• один\n- два\n* **три** x\n**четыре** y\n\n  •  **пять**\n')).toEqual(['один', 'два', '**три** x', '**четыре** y', '**пять**'])
   })
 })
+
+describe('code fences in short answers', () => {
+  it('a fence over several lines becomes a block without its language', () => {
+    expect(html('Так: ```js\nlet a = 1\n``` и всё')).toBe('Так: <pre>let a = 1</pre> и всё')
+    expect(html('```\nx ** 2 `y`\n```')).toBe('<pre>x ** 2 `y`</pre>')
+    expect(html('```c++\r\nint a;\r\n\r\nint b;\r\n```')).toBe('<pre>int a;\n\nint b;</pre>')
+  })
+
+  it('a fence within one line is code, and so are double backticks', () => {
+    expect(html('Вызов ```a(b)``` тут')).toBe('Вызов <code>a(b)</code> тут')
+    expect(html('``двойные`` и `` `один` ``')).toBe('<code>двойные</code> и <code>`один`</code>')
+  })
+
+  it('a fence that was never closed still is code, a stray mark is not', () => {
+    expect(html('Так:\n```py\nprint(1)')).toBe('Так:\n<pre>print(1)</pre>')
+    expect(html('знак ``` в тексте')).toBe('знак ``` в тексте')
+    expect(html('апостроф ` один')).toBe('апостроф ` один')
+  })
+
+  it('never shows raw marks while a block streams in', () => {
+    const full = 'Так: ```js\nlet a = **b`c`\nlet d\n```'
+    for (let n = 1; n <= full.length; n++) {
+      const out = html(full.slice(0, n), true)
+      expect(out.replace(/<pre>[^]*<\/pre>/, ''), JSON.stringify(full.slice(0, n))).not.toMatch(/`|js/)
+      expect(out).not.toContain('```')
+    }
+    for (const piece of ['`ко', '``ко`', 'a (`ко', '**a `ко', '```SELECT 1', 'x ``']) expect(html(piece, true), piece).not.toMatch(/[`*]/)
+    expect(html('it`s more', true)).toBe('it`s more')
+    expect(html('2 ` 3 more', true)).toBe('2 ` 3 more')
+  })
+})
+
+describe('code inside bold', () => {
+  it('is code, not backticks', () => {
+    expect(html('**жирный с `кодом` внутри**')).toBe('<strong>жирный с <code>кодом</code> внутри</strong>')
+    expect(html('**`a`**, **`b` c** и `**`')).toBe('<strong><code>a</code></strong>, <strong><code>b</code> c</strong> и <code>**</code>')
+  })
+
+  it('an operator with spaces around it is not a mark', () => {
+    expect(html('2 ** 10 и 3 ** 4')).toBe('2 ** 10 и 3 ** 4')
+    expect(html('**kwargs и **args**')).toBe('**kwargs и <strong>args</strong>')
+    expect(html('***x***')).toBe('*<strong>x</strong>*')
+  })
+})
+
+describe('fences in blocks and bullets', () => {
+  it('a fence may open in the middle of a line or inside a list', () => {
+    expect(block('Вот: ```js\na\n```\nдальше\n- x\n  ```\n  if b:\n    c\n  ```\n- y')).toBe(
+      '<div class="md"><p>Вот: </p><pre>a</pre><p>дальше</p><ul><li>x</li></ul><pre>if b:\n  c</pre><ul><li>y</li></ul></div>'
+    )
+  })
+
+  it('hides an open ** in the text behind a block, but not inside it', () => {
+    expect(block('```\n**a\n```\n**гот', true)).toBe('<div class="md"><pre>**a</pre><p>гот</p></div>')
+    expect(block('```js\nx = `a', true)).toBe('<div class="md"><pre>x = `a</pre></div>')
+  })
+
+  it('a bullet keeps its block, blank lines and dashes included', () => {
+    const bullets = bulletLines('• Пример:\n```js\nlet a\n\n- 1\n```\n• второй ```x``` тут\n- третий')
+    expect(bullets).toEqual(['Пример:\n```js\nlet a\n\n- 1\n```', 'второй ```x``` тут', 'третий'])
+    expect(html(bullets[0])).toBe('Пример:\n<pre>let a\n\n- 1</pre>')
+    expect(bulletLines('```sh\nls\n```\n• a')).toEqual(['```sh\nls\n```', 'a'])
+  })
+
+  it('cannot inject HTML or links either', () => {
+    const evil = ['<img src=x onerror=alert(1)>', '</pre><script>alert(1)</script>', '[x](javascript:alert(1))', 'https://evil.example', '</strong><a href="x">']
+    for (const e of evil)
+      for (const s of ['```js\n' + e, '```js\n' + e + '\n```', '```' + e + '```', '``' + e + '``', '**`' + e + '` b**', '```' + e + '\nx\n```'])
+        for (const streaming of [true, false])
+          for (const out of [html(s, streaming), block(s, streaming)])
+            for (const [, tag] of out.matchAll(/<\/?([^\s>]+)[^>]*>/g)) expect(['div', 'p', 'pre', 'code', 'strong'], out).toContain(tag)
+  })
+})

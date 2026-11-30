@@ -100,6 +100,21 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     'запуск заблоковано (антивірус або права доступу) — додайте папку застосунку у винятки',
     '启动被阻止（杀毒软件或权限）— 请将应用文件夹加入例外'
   ],
+  'Не удалось запустить whisper-server ({code}): {hint}': [
+    'Could not start whisper-server ({code}): {hint}',
+    'Не вдалося запустити whisper-server ({code}): {hint}',
+    '无法启动 whisper-server（{code}）：{hint}'
+  ],
+  'файл движка не найден — установите распознавание заново': [
+    'the engine file was not found — install speech recognition again',
+    'файл рушія не знайдено — установіть розпізнавання ще раз',
+    '未找到引擎文件 — 请重新安装语音识别'
+  ],
+  'файл движка повреждён или заблокирован антивирусом — установите распознавание заново': [
+    'the engine file is damaged or blocked by an antivirus — install speech recognition again',
+    'файл рушія пошкоджено або заблоковано антивірусом — установіть розпізнавання ще раз',
+    '引擎文件已损坏或被杀毒软件阻止 — 请重新安装语音识别'
+  ],
   'whisper-server завершился при запуске': ['whisper-server exited on startup', 'whisper-server завершився під час запуску', 'whisper-server 启动时退出'],
   'whisper-server не ответил за 60 с': ['whisper-server did not respond within 60 s', 'whisper-server не відповів за 60 с', 'whisper-server 60 秒内无响应'],
   ' (код {exitCode})': [' (code {exitCode})', ' (код {exitCode})', '（代码 {exitCode}）'],
@@ -558,10 +573,17 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     '未安装 OCR — 请在“诊断”中下载语言数据'
   ],
   // main/session
-  'Отправка в облако не разрешена — включите её в «Приватность» или выберите локальную модель': [
-    'Sending to the cloud is not allowed — enable it in «Privacy» or choose a local model',
-    'Надсилання в хмару не дозволено — увімкніть його в «Приватність» або виберіть локальну модель',
-    '不允许发送到云端 — 请在“隐私”中开启，或选择本地模型'
+  'Модель вернула пустой ответ': ['The model returned an empty answer', 'Модель повернула порожню відповідь', '模型返回了空回答'],
+  'лимит мог уйти на размышления — повторите или выберите другую модель': [
+    'the limit may have gone on thinking — try again or choose another model',
+    'ліміт міг піти на міркування — повторіть або виберіть іншу модель',
+    '额度可能已被思考过程用完 — 请重试或选择其他模型'
+  ],
+  'Отправка в облако не разрешена': ['Sending to the cloud is not allowed', 'Надсилання в хмару не дозволено', '不允许发送到云端'],
+  'включите её в «Приватность» или выберите локальную модель': [
+    'enable it in «Privacy» or choose a local model',
+    'увімкніть його в «Приватність» або виберіть локальну модель',
+    '请在“隐私”中开启，或选择本地模型'
   ],
   'Продолжена прошлая сессия — контекст восстановлен.': [
     'Previous session resumed — context restored.',
@@ -714,6 +736,12 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   'Продолжить сверх лимита': ['Continue over the limit', 'Продовжити понад ліміт', '超出上限继续'],
   'Возможный вопрос': ['Possible question', 'Можливе питання', '可能的问题'],
   'Новый вопрос': ['New question', 'Нове питання', '新问题'],
+  'Ждут вопросы: {n}': ['Questions waiting: {n}', 'Чекають питання: {n}', '等待中的问题：{n}'],
+  '— ответить на последний, остальные снять': [
+    'to answer the latest one and drop the rest',
+    '— відповісти на останнє, решту зняти',
+    '— 回答最后一个，其余取消'
+  ],
   'Это вопрос': ['It is a question', 'Це питання', '这是问题'],
   Нет: ['No', 'Ні', '否'],
   Вопрос: ['Question', 'Питання', '问题'],
@@ -1359,6 +1387,11 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     'the selected playback device is unavailable',
     'вибраний пристрій відтворення недоступний',
     '所选播放设备不可用'
+  ],
+  'Собеседника не слышно: выбранное устройство воспроизведения недоступно. Подключите его, и звук вернётся сам; другое устройство из «Настройки → Речь и звук» включится со следующей сессии.': [
+    'The other person cannot be heard: the selected playback device is unavailable. Connect it and the sound comes back by itself; another device from «Settings → Speech & audio» takes effect with the next session.',
+    'Співрозмовника не чути: вибраний пристрій відтворення недоступний. Під’єднайте його, і звук повернеться сам; інший пристрій із «Налаштування → Мова й звук» увімкнеться з наступної сесії.',
+    '听不到对方的声音：所选播放设备不可用。重新连接后声音会自动恢复；在“设置 → 语音与音频”中选择的其他设备将从下一次会话开始生效。'
   ],
   'помощник loopback.exe не найден': ['the helper loopback.exe was not found', 'помічник loopback.exe не знайдено', '未找到辅助程序 loopback.exe'],
   'помощник loopback.exe не запускается или завершился с ошибкой': [

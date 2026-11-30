@@ -9,6 +9,9 @@ export const LOOPBACK_REASON: Record<LoopbackFailure, string> = {
   helper_timeout: tk('помощник loopback.exe не отвечает')
 }
 
+/** The overlay text for the device reason: nothing is captured until the device is back. */
+export const DEVICE_LOST_NOTICE = tk('Собеседника не слышно: выбранное устройство воспроизведения недоступно. Подключите его, и звук вернётся сам; другое устройство из «Настройки → Речь и звук» включится со следующей сессии.')
+
 export const SYSTEM_FALLBACK = tk('слышен весь звук Windows, потому что {why}')
 
 export const SYSTEM_FALLBACK_NOTICE = tk(

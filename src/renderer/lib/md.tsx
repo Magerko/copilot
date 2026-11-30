@@ -1,82 +1,165 @@
 import { Fragment, type ReactNode } from 'react'
 
+interface Piece {
+  code: boolean
+  text: string
+}
+
 /** Minimal markdown → React (no HTML injection path): headings, lists, fenced code, inline code, bold. */
 export function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
   const blocks: ReactNode[] = []
-  const lines = text.replace(/\r/g, '').split('\n')
-  let i = 0
+  const pieces = splitFences(text.replace(/\r/g, ''), streaming)
   let key = 0
-  // Only the last line can still be growing.
-  const inline = (s: string) => <MarkdownInline text={s} streaming={streaming && i >= lines.length} />
-  while (i < lines.length) {
-    const line = lines[i]
-    if (/^```/.test(line)) {
-      const body: string[] = []
-      i++
-      while (i < lines.length && !/^```/.test(lines[i])) body.push(lines[i++])
-      i++
-      blocks.push(<pre key={key++}>{body.join('\n')}</pre>)
+  for (const [n, piece] of pieces.entries()) {
+    if (piece.code) {
+      blocks.push(<pre key={key++}>{piece.text}</pre>)
       continue
     }
-    if (/^#{1,6}\s/.test(line)) {
-      i++
-      blocks.push(<h4 key={key++}>{inline(line.replace(/^#+\s*/, ''))}</h4>)
-      continue
+    const lines = piece.text.split('\n')
+    let i = 0
+    // Only the last line can still be growing.
+    const inline = (s: string) => <MarkdownInline text={s} streaming={streaming && n === pieces.length - 1 && i >= lines.length} />
+    while (i < lines.length) {
+      const line = lines[i]
+      if (/^#{1,6}\s/.test(line)) {
+        i++
+        blocks.push(<h4 key={key++}>{inline(line.replace(/^#+\s*/, ''))}</h4>)
+        continue
+      }
+      if (/^\s*([-*•]|\d+[.)])\s+/.test(line)) {
+        const items: string[] = []
+        while (i < lines.length && /^\s*([-*•]|\d+[.)])\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*([-*•]|\d+[.)])\s+/, ''))
+        blocks.push(
+          <ul key={key++}>
+            {items.map((it, j) => (
+              <li key={j}>{j < items.length - 1 ? <MarkdownInline text={it} /> : inline(it)}</li>
+            ))}
+          </ul>
+        )
+        continue
+      }
+      if (!line.trim()) {
+        i++
+        continue
+      }
+      const para: string[] = []
+      while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|\s*([-*•]|\d+[.)])\s+)/.test(lines[i])) para.push(lines[i++])
+      blocks.push(<p key={key++}>{inline(para.join(' '))}</p>)
     }
-    if (/^\s*([-*•]|\d+[.)])\s+/.test(line)) {
-      const items: string[] = []
-      while (i < lines.length && /^\s*([-*•]|\d+[.)])\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*([-*•]|\d+[.)])\s+/, ''))
-      blocks.push(
-        <ul key={key++}>
-          {items.map((it, j) => (
-            <li key={j}>{j < items.length - 1 ? <MarkdownInline text={it} /> : inline(it)}</li>
-          ))}
-        </ul>
-      )
-      continue
-    }
-    if (!line.trim()) {
-      i++
-      continue
-    }
-    const para: string[] = []
-    while (i < lines.length && lines[i].trim() && !/^(```|#{1,6}\s|\s*([-*•]|\d+[.)])\s+)/.test(lines[i])) para.push(lines[i++])
-    blocks.push(<p key={key++}>{inline(para.join(' '))}</p>)
   }
   return <div className="md">{blocks}</div>
 }
 
 /** Bold and code only, for one-line answers and bullets that must not become blocks. */
 export function MarkdownInline({ text, streaming = false }: { text: string; streaming?: boolean }) {
-  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g)
-  if (streaming) hideOpenBold(parts)
-  return parts.map((p, i) =>
-    p.startsWith('`') && p.endsWith('`') && p.length > 1 ? (
-      <code key={i}>{p.slice(1, -1)}</code>
-    ) : p.startsWith('**') && p.endsWith('**') && p.length > 4 ? (
-      <strong key={i}>{p.slice(2, -2)}</strong>
-    ) : (
-      <Fragment key={i}>{p}</Fragment>
-    )
+  const pieces = splitFences(text.replace(/\r/g, ''), streaming)
+  return pieces.map((p, i) =>
+    p.code ? <pre key={i}>{p.text}</pre> : <Fragment key={i}>{bold(codeSpans(p.text), streaming && i === pieces.length - 1)}</Fragment>
   )
 }
 
-/** While an answer streams, «**» arrives before its pair; I hide it instead of flashing raw asterisks. Even items are plain text. */
-function hideOpenBold(parts: string[]): void {
-  const last = parts.length - 1
-  parts[last] = parts[last].replace(/\*{1,2}$/, '')
-  for (let i = last; i >= 0; i -= 2) {
-    const at = parts[i].search(/\*\*(?=\S)(?!.*\*\*)/s)
-    if (at < 0) continue
-    parts[i] = parts[i].slice(0, at) + parts[i].slice(at + 2)
-    return
+/** Cuts out code fences that span lines; one that opens and closes within a line is left to codeSpans. */
+function splitFences(text: string, streaming: boolean): Piece[] {
+  const pieces: Piece[] = []
+  let done = 0
+  const push = (code: boolean, s: string) => {
+    if (code ? s : s.trim()) pieces.push({ code, text: s })
   }
+  for (let from = 0; ; ) {
+    const at = text.indexOf('```', from)
+    if (at < 0) break
+    const ticks = /^`+/.exec(text.slice(at))![0]
+    const start = at + ticks.length
+    const lang = /^[^\S\n]*[\w+#.-]*[^\S\n]*\n/.exec(text.slice(start))?.[0] ?? ''
+    const close = text.indexOf(ticks, start + lang.length)
+    const body = text.slice(start + lang.length, close < 0 ? undefined : close)
+    if (close < 0 && !lang) {
+      // The name of the language is still being written.
+      if (streaming && /^[\w+#.-]*$/.test(body)) text = text.slice(0, at)
+      break
+    }
+    from = close < 0 ? text.length : close + /^`+/.exec(text.slice(close))![0].length
+    if (!lang && !body.includes('\n')) continue
+    const indent = /(?:^|\n)([^\S\n]*)$/.exec(text.slice(0, at))?.[1]
+    const code = streaming && close < 0 ? body.replace(/\n?[^\S\n]*`{1,2}$/, '') : body
+    push(false, text.slice(done, at))
+    push(true, (indent ? `\n${code}`.replaceAll(`\n${indent}`, '\n').slice(1) : code).trimEnd())
+    done = from
+  }
+  push(false, text.slice(done))
+  return pieces
 }
 
-/** The lines of a bullet list without their markers; a line may open with bold instead of a marker. */
+/** A code span ends at a run of as many backticks as it starts with. */
+function codeSpans(text: string): Piece[] {
+  const runs = [...text.matchAll(/`+/g)]
+  const pieces: Piece[] = []
+  let done = 0
+  for (let i = 0; i < runs.length; i++) {
+    const end = runs.findIndex((r, j) => j > i && r[0].length === runs[i][0].length)
+    if (end < 0) continue
+    const code = text.slice(runs[i].index + runs[i][0].length, runs[end].index)
+    pieces.push({ code: false, text: text.slice(done, runs[i].index) }, { code: true, text: /^ .*\S.* $/s.test(code) ? code.slice(1, -1) : code })
+    done = runs[end].index + runs[end][0].length
+    i = end
+  }
+  return [...pieces, { code: false, text: text.slice(done) }]
+}
+
+/** While an answer streams, a mark arrives before its pair; I hide it instead of flashing raw asterisks and backticks. */
+function bold(pieces: Piece[], streaming: boolean): ReactNode[] {
+  if (streaming) {
+    const last = pieces[pieces.length - 1]
+    last.text = last.text.replace(/`+$/, '').replace(/(^|[\s(*«"'])`+(?=[^\s`])([^`]*)$/, '$1$2')
+  }
+  const out: ReactNode[] = []
+  let open = -1
+  const add = (s: string) => {
+    if (s) out.push(<Fragment key={out.length}>{s}</Fragment>)
+  }
+  pieces.forEach(({ code, text }, n) => {
+    if (code) {
+      out.push(<code key={out.length}>{text}</code>)
+      return
+    }
+    let done = 0
+    for (let i = text.indexOf('**'); i >= 0; i = text.indexOf('**', i)) {
+      // Next to a mark at the edge of the text stands a code span, if anything.
+      const before = i > 0 ? text[i - 1] : n > 0 ? '`' : ' '
+      const after = text[i + 2] ?? (n < pieces.length - 1 ? '`' : ' ')
+      const closes = open >= 0 && /\S/.test(before)
+      if (!closes && !/[^\s*]/.test(after)) {
+        i++
+        continue
+      }
+      add(text.slice(done, i))
+      if (closes) {
+        const inside = out.splice(open).slice(1)
+        out.push(<strong key={out.length}>{inside}</strong>)
+        open = -1
+      } else {
+        open = out.length
+        out.push('**')
+      }
+      i += 2
+      done = i
+    }
+    const rest = text.slice(done)
+    add(streaming && n === pieces.length - 1 ? rest.replace(/\*{1,2}$/, '') : rest)
+  })
+  if (streaming && open >= 0) out.splice(open, 1)
+  return out
+}
+
+/** The lines of a bullet list without their markers; a line may open with bold instead of a marker, and a code fence stays with its bullet. */
 export function bulletLines(text: string): string[] {
-  return text
-    .split('\n')
-    .map((l) => l.replace(/^\s*(?:[•-]|\*(?!\*))?\s*/, '').trim())
-    .filter(Boolean)
+  const out: string[] = []
+  let fenced = false
+  for (const line of text.replace(/\r/g, '').split('\n')) {
+    if (out.length && (fenced || /^\s*```/.test(line))) out[out.length - 1] += `\n${line}`
+    else out.push(line.replace(/^\s*(?:[•-]|\*(?!\*))?\s*/, '').trim())
+    if (line.split('```').length % 2 === 0) fenced = !fenced
+    if (!out[out.length - 1]) out.pop()
+  }
+  return out
 }

@@ -5,6 +5,7 @@ import { useSettingsFeed, useSnapshot } from '../lib/hooks'
 import { setLang, t, tk } from '@shared/i18n'
 import { pretty } from '../lib/keys'
 import { bulletLines, Markdown, MarkdownInline } from '../lib/md'
+import { WaitingCard } from './WaitingCard'
 
 const COMPACT_MIN = 120
 const COMPACT_MAX = 440
@@ -94,21 +95,7 @@ export function Overlay() {
   const bullets = bulletLines(a.points?.text ?? '')
   const points = bullets.slice(0, expanded ? 5 : 3)
 
-  // While an answer is on screen a new question waits below it instead of replacing it.
-  const next = q ? snap.candidates.findLast((c) => c.held) : snap.candidates.at(-1)
-  const candidate = next && (
-    <div className="ov-cand">
-      <span className="faint">{next.held ? t('Новый вопрос') : t('Возможный вопрос')}:</span> {next.text}
-      <span className="row" style={{ marginTop: 6 }}>
-        <button className="ov-link" onClick={() => void api.session.confirm(next.questionId)}>
-          {next.held ? t('Ответить') : t('Это вопрос')} {next.held && settings.shortcuts.answerNow && <kbd>{pretty(settings.shortcuts.answerNow)}</kbd>}
-        </button>
-        <button className="ov-link faint" onClick={() => void api.session.dismiss(next.questionId)}>
-          {t('Нет')}
-        </button>
-      </span>
-    </div>
-  )
+  const candidate = <WaitingCard snap={snap} autoAnswer={settings.autoAnswer} answerKey={settings.shortcuts.answerNow} />
 
   const toggleExpand = async () => {
     await api.overlay.expand(!expanded)
