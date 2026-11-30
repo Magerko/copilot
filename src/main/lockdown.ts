@@ -18,9 +18,9 @@ function released(host: LockdownHost): boolean {
 }
 
 /** The command-line switch a released app must not start with. */
-export function forbiddenSwitch(host: LockdownHost): string | null {
+export function forbiddenSwitch(host: LockdownHost, qa: boolean): string | null {
   if (!released(host)) return null
-  return [...DEBUG_SWITCHES, ...LAUNCHER_SWITCHES].find((name) => host.commandLine.hasSwitch(name)) ?? null
+  return [...(qa ? [] : DEBUG_SWITCHES), ...LAUNCHER_SWITCHES].find((name) => host.commandLine.hasSwitch(name)) ?? null
 }
 
 /** electron-vite names its dev server in this variable; a released app would load any page from it, with the preload. */

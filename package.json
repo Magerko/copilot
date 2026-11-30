@@ -16,6 +16,7 @@
     "dist": "electron-vite build && electron-builder --win nsis --publish never",
     "icon": "node scripts/make-icon.ts",
     "dist:dir": "electron-vite build && electron-builder --win dir --publish never",
+    "dist:qa": "electron-vite build --mode qa && electron-builder --config scripts/qa-builder.cjs --publish never",
     "dist:mac": "electron-vite build && electron-builder --mac dmg --arm64 --publish never"
   },
   "dependencies": {
@@ -41,7 +42,7 @@
   },
   "author": "Copilot",
   "build": {
-    "beforePack": "scripts/build-loopback.cjs",
+    "beforePack": "scripts/before-pack.cjs",
     "appId": "app.copilot",
     "productName": "Copilot",
     "electronFuses": {

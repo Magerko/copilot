@@ -66,7 +66,7 @@ import { appIcon, trayTemplateIcon } from './util/png'
 import { createDashboard, createOverlay, createPicker, displayProtectionSupported, sanitizeBounds } from './windows/windows'
 
 // Chromium opens the debugging port only after this script has run, so leaving here means it never opens.
-if (forbiddenSwitch(app)) process.exit(1)
+if (forbiddenSwitch(app, __COPILOT_QA__)) process.exit(1)
 ignoreDevServer(app, process.env)
 app.setAppUserModelId('app.copilot')
 // I keep runtime data outside OneDrive/Cyrillic paths: whisper.cpp opens model files with ANSI APIs.
