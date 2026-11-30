@@ -121,6 +121,18 @@ body {
   font-size: 0.74em;
   font-weight: 400;
 }
+.ov-say pre,
+.ov-points pre,
+.ov-deep pre {
+  margin: 6px 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  font: calc(12.5px * var(--fs, 1)) / 1.45 var(--mono);
+  letter-spacing: normal;
+  overflow: auto;
+}
 
 .caret {
   display: inline-block;
