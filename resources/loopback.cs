@@ -30,7 +30,24 @@ class Loopback
             else throw new ArgumentException("Expected --list, --cpu or --capture <render endpoint ID>");
             return 0;
         }
-        catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
+        catch (Exception e) { Console.Error.WriteLine(e.Message); return IsDeviceError(e) ? DEVICE_EXIT : 1; }
+    }
+
+    // The app waits for a device that is gone or busy, but replaces a helper that does not work; the exit code tells them apart.
+    const int DEVICE_EXIT = 3;
+
+    class DeviceUnavailableException : Exception
+    {
+        public DeviceUnavailableException() : base("Playback device is unavailable") { }
+    }
+
+    static bool IsDeviceError(Exception e)
+    {
+        uint hr = unchecked((uint)e.HResult);
+        return e is DeviceUnavailableException
+            || (hr & 0xFFFF0000) == 0x88890000 // AUDCLNT_E_*: invalidated, in use, exclusive mode
+            || hr == 0x80070490 // ERROR_NOT_FOUND
+            || hr == 0x8007048F; // ERROR_DEVICE_NOT_CONNECTED
     }
 
     static List<Dictionary<string, string>> Devices()
@@ -74,7 +91,7 @@ class Loopback
 
     static void Capture(string id)
     {
-        if (!Devices().Exists(d => d["id"] == id)) throw new ArgumentException("Playback device is unavailable");
+        if (!Devices().Exists(d => d["id"] == id)) throw new DeviceUnavailableException();
         var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
         IMMDevice device;
         Marshal.ThrowExceptionForHR(enumerator.GetDevice(id, out device));
