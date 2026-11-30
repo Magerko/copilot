@@ -190,7 +190,7 @@ export interface KnowledgeDoc {
 }
 
 export type ShortcutResult = { ok: true } | { ok: false; reason: 'invalid' | 'busy' | 'duplicate'; other?: ShortcutAction }
-export type ShortcutAction = 'toggleOverlay' | 'toggleListen' | 'answerNow' | 'snapRegion' | 'scrollUp' | 'scrollDown' | 'expand' | 'panic'
+export type ShortcutAction = 'toggleOverlay' | 'toggleListen' | 'answerNow' | 'snapRegion' | 'scrollUp' | 'scrollDown' | 'expand' | 'panic' | 'toggleDock'
 
 export interface OverlaySettings {
   bounds: { x: number; y: number; width: number; height: number } | null
@@ -240,6 +240,8 @@ export interface WindowSettings {
   protectFromCapture: boolean
   /** Emergency stop fully quits the app (process gone) instead of only stopping capture and hiding the overlay. */
   panicQuits: boolean
+  /** macOS only: no Dock icon and no entry in ⌘Tab; the main window opens from the menu bar icon. */
+  hideDock: boolean
 }
 
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] }

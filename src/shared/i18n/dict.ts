@@ -431,6 +431,8 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   'История не сохраняется': ['History is not saved', 'Історія не зберігається', '不保存历史记录'],
   'Copilot — слушает': ['Copilot — listening', 'Copilot — слухає', 'Copilot — 正在聆听'],
   'Copilot — пауза': ['Copilot — paused', 'Copilot — пауза', 'Copilot — 已暂停'],
+  'Показать значок в Доке': ['Show the Dock icon', 'Показати значок у Доку', '在程序坞中显示图标'],
+  'Скрыть значок из Дока': ['Hide the Dock icon', 'Сховати значок із Доку', '从程序坞隐藏图标'],
   'Открыть Copilot': ['Open Copilot', 'Відкрити Copilot', '打开 Copilot'],
   'Показать/скрыть подсказки': ['Show/hide hints', 'Показати/сховати підказки', '显示/隐藏提示'],
   Пауза: ['Pause', 'Пауза', '暂停'],
@@ -1232,6 +1234,14 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   'Прокрутить подсказки вниз': ['Scroll overlay down', 'Прокрутити підказки вниз', '向下滚动提示'],
   'Развернуть / подробный ответ': ['Expand / detailed answer', 'Розгорнути / детальна відповідь', '展开 / 详细回答'],
   'Аварийная остановка всего': ['Stop everything', 'Аварійна зупинка всього', '紧急停止全部'],
+  'Скрыть / показать значок в Доке': ['Hide / show the Dock icon', 'Сховати / показати значок у Доку', '隐藏 / 显示程序坞图标'],
+  'Не показывать значок в Доке': ['Hide the Dock icon', 'Не показувати значок у Доку', '不在程序坞中显示图标'],
+  'Copilot пропадает из Дока и из ⌘Tab, но продолжает работать. Главное окно открывается через значок в строке меню. Когда значок возвращается, macOS ненадолго делает Copilot активным.':
+    [
+      'Copilot disappears from the Dock and ⌘Tab but keeps working. Open the main window from the menu bar icon. When the icon comes back, macOS briefly brings Copilot to the front.',
+      'Copilot зникає з Доку і з ⌘Tab, але продовжує працювати. Головне вікно відкривається через значок у рядку меню. Коли значок повертається, macOS ненадовго робить Copilot активним.',
+      'Copilot 会从程序坞和 ⌘Tab 中消失，但仍继续运行。可通过菜单栏图标打开主窗口。图标恢复显示时，macOS 会短暂地将 Copilot 切换到前台。'
+    ],
   'Глобальные горячие клавиши': ['Global shortcuts', 'Глобальні гарячі клавіші', '全局快捷键'],
   'Работают из любой программы (IDE, Zoom, OBS) и не перехватывают остальной ввод. Нажмите «Изменить», затем сочетание с Ctrl/Alt/Shift.': [
     'They work from any program (IDE, Zoom, OBS) and do not intercept other input. Press “Change”, then a combination with Ctrl/Alt/Shift.',

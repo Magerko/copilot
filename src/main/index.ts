@@ -212,6 +212,7 @@ function applySettings(prev: Settings | null): void {
     if (prev.overlay.theme !== o.theme) overlay.setBackgroundColor(o.theme === 'dark' ? '#14161b' : '#f7f7f5')
   }
   if (!prev || prev.window.protectFromCapture !== st.window.protectFromCapture) applyWindowProtection()
+  if (!prev || prev.window.hideDock !== st.window.hideDock) applyDock()
   updateLlmStatus()
   broadcast('km:settings', st)
 }
@@ -266,6 +267,20 @@ function showOverlay(): void {
   // I show it inactive so the foreground window (IDE, Zoom) keeps keyboard focus (spike S1).
   w.showInactive()
   sessionMgr.setStatus('overlay', msgStatus('ok', s().overlay.expanded ? tk('развёрнут') : tk('компактный')))
+}
+
+function applyDock(): void {
+  if (process.platform !== 'darwin' || !app.dock) return
+  if (s().window.hideDock) app.dock.hide()
+  else void app.dock.show()
+  refreshTray()
+}
+
+function toggleDock(): void {
+  if (process.platform !== 'darwin') return
+  const prev = structuredClone(s())
+  settings.patch({ window: { hideDock: !prev.window.hideDock } })
+  applySettings(prev)
 }
 
 function toggleOverlay(): void {
@@ -403,7 +418,8 @@ const SHORTCUT_ACTIONS: Record<ShortcutAction, () => void> = {
     broadcast('km:settings', s())
     if (expanded && !sessionMgr.snap.answers.deep) sessionMgr.answerNow('deep', 'hotkey')
   },
-  panic
+  panic,
+  toggleDock
 }
 
 /** I register OS hotkeys, not a keyboard hook, so nothing can leak if the app crashes (FR-O05). */
@@ -552,6 +568,7 @@ function refreshTray(): void {
         ? { label: sessionMgr.snap.listening ? t('Пауза') : t('Продолжить'), click: toggleListen }
         : { label: t('Начать сессию'), click: () => startSession('live') },
       ...(active ? [{ label: t('Завершить сессию'), click: stopSession }] : []),
+      ...(process.platform === 'darwin' ? [{ label: s().window.hideDock ? t('Показать значок в Доке') : t('Скрыть значок из Дока'), click: toggleDock }] : []),
       { type: 'separator' },
       { label: t('Аварийная остановка'), click: panic },
       { label: t('Выход'), click: () => app.quit() }

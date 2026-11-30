@@ -29,7 +29,9 @@ export const DEFAULT_SETTINGS: Settings = {
     scrollUp: 'Control+Alt+Up',
     scrollDown: 'Control+Alt+Down',
     expand: 'Control+Alt+E',
-    panic: 'Control+Alt+Backspace'
+    panic: 'Control+Alt+Backspace',
+    // Windows has no Dock, so the action has no key there.
+    toggleDock: process.platform === 'darwin' ? 'Control+Alt+D' : ''
   },
   history: true,
   budget: { perSessionUsd: null, perDayUsd: null, requestsPerMinute: 20, maxConcurrent: 2 },
@@ -37,7 +39,7 @@ export const DEFAULT_SETTINGS: Settings = {
   roles: {},
   activeProfileId: 'default',
   consent: { mic: false, system: false, screen: false, cloud: false, history: false, participants: false, acceptedAt: null },
-  window: { minimizeToTray: true, protectFromCapture: true, panicQuits: false }
+  window: { minimizeToTray: true, protectFromCapture: true, panicQuits: false, hideDock: false }
 }
 
 export function deepMerge<T>(base: T, patch: DeepPartial<T> | undefined): T {
