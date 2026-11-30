@@ -50,6 +50,9 @@ const CUT_TAIL_MS = 1500
 /** What may still join the active question: any of its continuations, only the tail of a cut phrase, or nothing. */
 export type Joins = 'any' | 'tail' | 'none'
 
+// Each takes a reading time before the next, so a fourth would be answered more than a minute late.
+const MAX_PENDING = 3
+
 interface Tracked extends Utterance {
   consumed: boolean
 }
@@ -76,14 +79,16 @@ export class QuestionCoordinator {
   get questions(): QuestionEvent[] {
     return this.history
   }
-  /** The latest question held while an answer is read. */
+  /** The question whose turn is next of those held while an answer is read. */
   get waiting(): Candidate | null {
-    return this.lastHeld() ?? null
+    return this.queue()[0] ?? null
   }
 
-  /** Whether a phrase that is still being spoken may turn out to be the rest of the waiting question. */
+  /** Whether a phrase that is still being spoken may turn out to be the rest of that question. */
   mayContinueWaiting(source: Source, startMs: number, partial: string): boolean {
-    const held = this.lastHeld()
+    const [held, ...later] = this.queue()
+    // A phrase can only belong to the latest of those that wait.
+    if (later.some((p) => p.u.source === source)) return false
     if (held?.u.source !== source || !this.fits(held.text, held.u.startMs, startMs)) return false
     const gap = startMs - held.u.endMs
     if (gap >= 0 && gap <= this.opts.continuationGapMs) return true
@@ -95,9 +100,9 @@ export class QuestionCoordinator {
     return text.length <= this.opts.maxChars && endMs - startMs <= this.opts.maxSpanMs
   }
 
-  private lastHeld() {
+  private queue() {
     const floor = this.activeQ?.endMs ?? -1
-    return this.pending.findLast((p) => p.held && p.u.endMs > floor)
+    return this.pending.filter((p) => p.held && p.u.endMs > floor)
   }
 
   isCurrent(questionId: string, revision: number): boolean {
@@ -209,7 +214,17 @@ export class QuestionCoordinator {
   private propose(text: string, u: Utterance, kind: UtteranceKind, held: boolean, prev?: Candidate): Decision {
     const reason = held ? 'вы читаете ответ' : 'нет явных признаков вопроса'
     const candidate: Candidate = { questionId: prev?.questionId ?? this.newId(), text, kind, reason, ...(held && { held }) }
-    this.pending = [...this.pending.filter((p) => p !== prev).slice(-2), { ...candidate, u }]
+    const others = this.pending.filter((p) => p !== prev)
+    // With no room left a mere possible question goes first, then the oldest: the talk has moved on furthest from it.
+    while (others.length >= MAX_PENDING)
+      others.splice(
+        Math.max(
+          0,
+          others.findIndex((p) => !p.held)
+        ),
+        1
+      )
+    this.pending = [...others, { ...candidate, u }]
     return { type: 'candidate', candidate }
   }
 
@@ -224,7 +239,7 @@ export class QuestionCoordinator {
     // Anything heard before the active question is older than it, so it must not replace it.
     const floor = this.activeQ?.endMs ?? -1
     const fresh = this.recent.filter((r) => !r.consumed && r.endMs > floor)
-    const held = this.lastHeld()
+    const held = this.queue().at(-1)
     const last = held ?? this.pending.at(-1)
     if (last && last.u.endMs > floor && last.u.endMs >= (fresh.at(-1)?.endMs ?? 0)) return this.confirmCandidate(last.questionId, trigger)
     if (fresh.length) {

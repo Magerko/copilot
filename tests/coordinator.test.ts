@@ -26,6 +26,78 @@ describe('classify', () => {
     expect(classify(text).kind).toBe(kind)
   })
 
+  it.each([
+    'Как вы?',
+    'Как дела?',
+    'Как ты?',
+    'Как вы сегодня?',
+    'Ну как вы там?',
+    'Как вы себя чувствуете?',
+    'Как вы поживаете?',
+    'Как вы добрались?',
+    'Как вы провели выходные?',
+    'Как вы, Иван?',
+    'Здравствуйте, как вы?',
+    'Привет, как дела?',
+    'Як ви?',
+    'Як справи?',
+    'Як ви сьогодні?',
+    'Як ви почуваєтесь?',
+    'Добрий день, як ви?',
+    'How are you?',
+    'How are you doing today?',
+    'Hi John, how are you feeling?',
+    'How are you, John?',
+    'Hello, how are you doing?'
+  ])('greeting: %s', (text) => {
+    expect(classify(text).kind).toBe('small_talk')
+  })
+
+  it.each([
+    'Как вы тестируете API?',
+    'Как вы тестируете API',
+    'Как вы описываете дефект?',
+    'Как вы проводите регрессию?',
+    'Как вы оцениваете задачи?',
+    'Как вы пишете автотесты?',
+    'Как вы относитесь к переработкам?',
+    'Как вы настраиваете кэш?',
+    'Как вы себя проявляете в конфликте?',
+    'Как вы сейчас тестируете релизы?',
+    'Как вы решаете конфликты в команде?',
+    'Как вы, будучи лидом, проводите код-ревью?',
+    'Как ты отлаживаешь утечки памяти?',
+    'Как вы чувствуете себя в роли лида?',
+    'Как вы там настроили мониторинг?',
+    'Хорошо, как вы выбираете базу данных?',
+    'Расскажите, как вы тестируете API',
+    'Как дела с покрытием тестами?',
+    'Как вы провели миграцию базы?',
+    'Как вы сами пишете юнит-тесты?',
+    'Як ви тестуєте API?',
+    'Як ви пишете автотести?',
+    'Як ви оцінюєте задачі?',
+    'Як ви проводите регресію?',
+    'Як ви вирішуєте конфлікти в команді?',
+    'Як ти налагоджуєш витоки памʼяті?',
+    'Як ви зараз деплоїте сервіси?',
+    'Як ви ставитесь до парного програмування?',
+    'Розкажіть, як ви тестуєте API',
+    'Як справи з покриттям тестами?',
+    'How are you testing this?',
+    'How are you handling errors?',
+    'How are you doing code review?',
+    'How are you doing load testing today?',
+    'How are you managing test data?',
+    'So how are you deploying it?',
+    'How are you feeling about on-call duty?',
+    'How are you storing secrets?',
+    'How are you going to scale it?',
+    'How are you all splitting the work?'
+  ])('a real question, not a greeting: %s', (text) => {
+    expect(classify(text)).toEqual({ kind: 'question', confidence: 'high' })
+  })
+
   it('question without question word or mark is only a low-confidence candidate', () => {
     expect(classify('ваш опыт с докером?').confidence).toBe('high')
     expect(classify('ну а докер').kind).not.toBe('question')
@@ -364,6 +436,47 @@ describe('QuestionCoordinator', () => {
       c.onUtterance(say('У нас сейчас большая база', 56_000, 58_000), true)
       const next = c.manual('hotkey')
       expect(next.type === 'new' && next.question.text).toBe('Что такое индекс в базе данных? У нас сейчас большая база')
+    })
+
+    it('those that wait are taken in turn, at most three of them', () => {
+      const c = answered()
+      const qs = [
+        THREADS,
+        'Что такое индекс в базе данных?',
+        'Где вы храните секреты приложения?',
+        'Когда вы начали работать в компании?',
+        'Сколько человек было в вашей команде?'
+      ]
+      qs.slice(0, 3).forEach((q, i) => c.onUtterance(say(q, 10_000 * (i + 1), 10_000 * (i + 1) + 2000), true))
+      expect(c.waiting?.text).toBe(qs[0])
+      c.confirmCandidate(c.waiting!.questionId, 'auto')
+      expect(c.waiting?.text).toBe(qs[1])
+      expect(c.candidates.map((x) => x.text)).toEqual(qs.slice(1, 3))
+      // No room: a possible question goes first, then the oldest of those that wait.
+      c.onUtterance(say('а докер?', 50_000, 51_000), true)
+      c.onUtterance(say(qs[3], 60_000, 62_000), true)
+      c.onUtterance(say(qs[4], 70_000, 72_000), true)
+      expect(c.candidates.map((x) => x.text)).toEqual(qs.slice(2))
+      expect(c.candidates.every((x) => x.held)).toBe(true)
+      const m = c.manual('hotkey')
+      expect(m.type === 'new' && m.question.text).toBe(qs[4])
+      expect(c.candidates).toHaveLength(0)
+    })
+
+    it('a possible question does not push out one that waits', () => {
+      const c = answered()
+      c.onUtterance(say(THREADS, 10_000, 12_000), true)
+      for (const [i, text] of ['а докер?', 'а кубер?', 'редис?', 'кафка?'].entries()) c.onUtterance(say(text, 20_000 + i * 10_000, 21_000 + i * 10_000), true)
+      expect(c.candidates).toHaveLength(3)
+      expect(c.waiting?.text).toBe(THREADS)
+    })
+
+    it('a phrase may only continue the latest of those that wait', () => {
+      const c = answered()
+      c.onUtterance(say(THREADS, 10_000, 12_000), true)
+      expect(c.mayContinueWaiting('remote', 13_000, 'и')).toBe(true)
+      c.onUtterance(say('Что такое индекс в базе данных?', 20_000, 22_000), true)
+      expect(c.mayContinueWaiting('remote', 23_000, 'А почему именно так')).toBe(false)
     })
 
     it('a dismissed question stays dismissed for the answer key', () => {

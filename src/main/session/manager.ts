@@ -13,6 +13,7 @@ import type {
   SessionStartOptions,
   Settings,
   Source,
+  StatusMsg,
   TranscriptSegment
 } from '@shared/types'
 import type { BudgetManager } from '../budget/budget'
@@ -54,12 +55,17 @@ interface Inflight {
   questionId: string
   revision: number
   kind: AnswerKind
+  /** Without a single character by this time the stream counts as stuck. */
+  stuckAt: number
   /** I free the budget slot now: abort() settles asynchronously, and a replacement request starts in the same tick. */
   release: () => void
 }
 
 // Long enough to read a short answer out loud; a new question heard sooner waits for the answer key.
 const READ_HOLD_MS = 20_000
+// Faster than the 30 s of a provider timeout, yet longer than a working model takes; a local one may have to be loaded first.
+const STUCK_MS = 10_000
+const STUCK_LOCAL_MS = 20_000
 // With auto-answer each phrase that joins a question starts its answer over; after a few the rest waits for that answer.
 const MAX_REVISIONS = 4
 // A phrase lasts 20 s at most; past this its final has been lost.
@@ -118,6 +124,8 @@ export class SessionManager {
   private answeredAt = 0
   private pausedAt = 0
   private said: string | null = null
+  private warning: StatusMsg | null = null
+  private warningText: string | null = null
   private auto = false
   private heldTimer: ReturnType<typeof setTimeout> | undefined
   /** Phrases being spoken now, known from their partials. */
@@ -251,6 +259,7 @@ export class SessionManager {
   /** After a language switch: statuses that were built from a key get their text again. */
   retranslateStatuses(): void {
     for (const st of Object.values(this.snap.status)) if (st.msg) st.label = tMsg(st.msg.k, st.msg.v)
+    this.showNotice(this.ordinaryNotice())
     this.d.emit()
   }
 
@@ -264,8 +273,26 @@ export class SessionManager {
   }
 
   notice(text: string | null): void {
-    this.snap.notice = text
+    this.showNotice(text)
     this.d.emit()
+  }
+
+  /** Stays on screen, after whatever ordinary notices come and go, until it is taken back. */
+  warn(msg: StatusMsg | null): void {
+    const ordinary = this.ordinaryNotice()
+    this.warning = msg
+    this.showNotice(ordinary)
+    this.d.emit()
+  }
+
+  private ordinaryNotice(): string | null {
+    const cur = this.snap.notice
+    return this.warningText && cur?.endsWith(this.warningText) ? cur.slice(0, -this.warningText.length).trimEnd() || null : cur
+  }
+
+  private showNotice(ordinary: string | null): void {
+    this.warningText = this.warning && tMsg(this.warning.k, this.warning.v)
+    this.snap.notice = [ordinary, this.warningText].filter(Boolean).join(' ') || null
   }
 
   onSegment(seg: TranscriptSegment): void {
@@ -301,6 +328,8 @@ export class SessionManager {
   private reading(): boolean {
     const shown = this.board.answers.say ?? this.board.answers.screen
     if (!this.d.settings().autoAnswer) return !!shown && (!!shown.text || shown.status === 'streaming')
+    // Those that wait already come first, so a new one does not drop them by opening at once.
+    if (this.coord?.waiting) return true
     return !!shown?.text && shown.status === 'done' && this.d.now() - this.answeredAt < READ_HOLD_MS
   }
 
@@ -481,10 +510,10 @@ export class SessionManager {
 
   /** A notice of somebody else's is neither replaced nor cleared: mine goes before it and leaves alone. */
   private ownNotice(text: string | null): void {
-    const cur = this.snap.notice
+    const cur = this.ordinaryNotice()
     const others = this.said && cur?.startsWith(this.said) ? cur.slice(this.said.length).trimStart() : cur
     this.said = text
-    this.snap.notice = [text, others].filter(Boolean).join(' ') || null
+    this.showNotice([text, others].filter(Boolean).join(' ') || null)
   }
 
   private applyQuestion(q: QuestionEvent): void {
@@ -533,13 +562,18 @@ export class SessionManager {
   ): void {
     const [first, ...rest] = kinds
     // Pressed again while it is being written: a second request would only take the slot and the text from the first.
-    if (this.board.answers[first]?.status === 'streaming') return
+    if (this.board.answers[first]?.status === 'streaming' && !this.stuck(first)) return
     // What is left of the previous answer must not take a slot from the new one.
     this.drop((f) => kinds.includes(f.kind))
     this.snap.state = 'generating'
     void this.request(q, first, screen, () => {
       for (const k of rest) void this.request(q, k)
     })
+  }
+
+  private stuck(kind: AnswerKind): boolean {
+    const now = this.d.now()
+    return !this.board.answers[kind]?.text && [...this.inflight.values()].some((f) => f.kind === kind && now >= f.stuckAt)
   }
 
   private async request(
@@ -652,7 +686,8 @@ export class SessionManager {
         return this.d.budget.end(slot.cfg.id, slot.model, slot.isLocal, usage)
       }
       this.d.budget.begin()
-      this.inflight.set(answerId, { ctrl, questionId: q.questionId, revision: q.revision, kind, release: () => void release(null) })
+      const stuckAt = this.d.now() + (target.isLocal ? STUCK_LOCAL_MS : STUCK_MS)
+      this.inflight.set(answerId, { ctrl, questionId: q.questionId, revision: q.revision, kind, stuckAt, release: () => void release(null) })
       this.syncHeld()
       let text = ''
       let ev: AnswerEvent = { ...base, provider: target.cfg.id, model: target.model }
@@ -697,11 +732,13 @@ export class SessionManager {
         this.d.outcome?.(target.cfg.id, target.model, false)
         this.d.log('answer_error', { provider: target.cfg.id, model: target.model, code: err.code, status: err.status, detail: err.detail })
         if (fb) {
-          this.snap.notice = t('{label}: {message}. Переключено на {label2} — вы разрешили его как запасной.', {
-            label: target.cfg.label,
-            message: err.message,
-            label2: fb.cfg.label
-          })
+          this.notice(
+            t('{label}: {message}. Переключено на {label2} — вы разрешили его как запасной.', {
+              label: target.cfg.label,
+              message: err.message,
+              label2: fb.cfg.label
+            })
+          )
           target = fb
           fellBack = true
           continue
@@ -723,7 +760,12 @@ export class SessionManager {
     if (ev.kind !== 'points' && this.board.isActive(ev.questionId, ev.revision)) this.answeredAt = this.d.now()
     if (this.persist && ev.status !== 'stale') this.d.db.upsertAnswer(ev)
     this.inflight.delete(ev.answerId)
-    if (this.board.isActive(ev.questionId, ev.revision) && ![...this.inflight.values()].some((f) => f.questionId === ev.questionId)) {
+    // The last events of a stopped session still arrive, also after the next one has started.
+    if (
+      this.snap.sessionId === ev.sessionId &&
+      this.board.isActive(ev.questionId, ev.revision) &&
+      ![...this.inflight.values()].some((f) => f.questionId === ev.questionId)
+    ) {
       this.snap.state = ev.status === 'error' || ev.status === 'blocked' ? 'error' : 'answer_ready'
     }
     this.d.emit()

@@ -2,8 +2,10 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { setLang, t } from '@shared/i18n'
+import { setLang, t, tMsg } from '@shared/i18n'
+import { LOOPBACK_REASON, SYSTEM_FALLBACK, SYSTEM_FALLBACK_NOTICE } from '@shared/loopback'
 import type { ChatRequest, Profile, ProviderConfig, Settings, Source, StreamChunk } from '@shared/types'
+import { fallbackNotifier } from '../src/main/audioNotice'
 import { BudgetManager } from '../src/main/budget/budget'
 import type { ProviderAdapter } from '../src/main/providers/adapter'
 import { msgStatus, SessionManager, type ResolvedTarget } from '../src/main/session/manager'
@@ -43,6 +45,7 @@ interface SetupOpts {
   autoAnswer?: boolean
   settleSpeech?: (sources: Source[]) => SpeechWait
   now?: () => number
+  timeoutMs?: number
 }
 
 function setup(opts: SetupOpts = {}) {
@@ -60,7 +63,7 @@ function setup(opts: SetupOpts = {}) {
     baseUrl: 'http://127.0.0.1:1',
     hasKey: false,
     allowFallback: false,
-    timeoutMs: 5000
+    timeoutMs: opts.timeoutMs ?? 5000
   }
   const adapter = new FakeAdapter((req) => {
     const user = String(req.messages[req.messages.length - 1].content)
@@ -404,8 +407,8 @@ describe('answer on screen while the interviewer keeps talking', () => {
     expect(adapter.calls).toHaveLength(2)
     now += 1
     heard(mgr, 'Что такое индекс в базе данных?', 40_000, 42_000)
-    await until(() => mgr.snap.answers.say?.text === 'answer for Что такое индекс в базе данных?')
-    expect(mgr.snap.candidates).toHaveLength(0)
+    await until(() => mgr.snap.answers.say?.text === `answer for ${THREADS}`)
+    expect(mgr.snap.candidates).toMatchObject([{ text: 'Что такое индекс в базе данных?' }])
   })
 
   it('with auto-answer a new question still replaces an answer that is only streaming or failed', async () => {
@@ -506,15 +509,73 @@ describe('a question held while the answer is read, with auto-answer', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('the last one is answered, with the rest of it', async () => {
+  it('those that wait are answered in turn, each read for its own time, with the rest of the last one', async () => {
     const { mgr, adapter, said } = await waiting()
     heard(mgr, INDEX, 12_000, 13_000)
     heard(mgr, 'и когда он только мешает', 14_000, 15_000)
     await tick(HOLD)
+    expect(said()).toBe(`answer for ${THREADS}`)
+    expect(mgr.snap.candidates).toMatchObject([{ text: `${INDEX} и когда он только мешает`, held: true }])
+    await tick(HOLD - 500)
+    expect(said()).toBe(`answer for ${THREADS}`)
+    await tick(1000)
     expect(said()).toBe(`answer for ${INDEX} и когда он только мешает`)
     expect(mgr.snap.candidates).toHaveLength(0)
     await tick(10 * HOLD)
-    expect(adapter.calls).toHaveLength(4)
+    expect(adapter.calls).toHaveLength(6)
+  })
+
+  it('a question heard while the next one is being answered takes its place at the end', async () => {
+    const { mgr, adapter, said, active } = await waiting()
+    heard(mgr, INDEX, 12_000, 13_000)
+    adapter.delayMs = 500
+    await tick(HOLD)
+    expect([active(), mgr.snap.answers.say?.status]).toEqual([THREADS, 'streaming'])
+    const last = 'Где вы храните секреты приложения?'
+    heard(mgr, last, 21_000, 23_000)
+    expect(active()).toBe(THREADS)
+    expect(mgr.snap.candidates.map((c) => c.text)).toEqual([INDEX, last])
+    await tick(10_000)
+    expect(said()).toBe(`answer for ${THREADS}`)
+    await tick(HOLD)
+    expect(active()).toBe(INDEX)
+    await tick(HOLD + 10_000)
+    expect(active()).toBe(last)
+    await tick(10 * HOLD)
+    expect(adapter.calls).toHaveLength(8)
+  })
+
+  it('the key answers the latest and drops the ones before it, a dismissed one gives way to the next', async () => {
+    const key = await waiting()
+    heard(key.mgr, INDEX, 12_000, 13_000)
+    key.mgr.answerNow('say', 'hotkey')
+    await tick(100)
+    expect(key.said()).toBe(`answer for ${INDEX}`)
+    expect(key.mgr.snap.candidates).toHaveLength(0)
+
+    const no = await waiting()
+    heard(no.mgr, INDEX, 12_000, 13_000)
+    no.mgr.dismissCandidate(no.mgr.snap.candidates[0].questionId)
+    await tick(10 * HOLD)
+    expect(no.active()).toBe(INDEX)
+    expect(no.adapter.calls).toHaveLength(4)
+  })
+
+  it('however many questions come, no more than one is answered per reading time', async () => {
+    const { adapter, mgr } = await waiting()
+    const before = adapter.calls.length
+    for (let i = 0; i < 24; i++) {
+      await tick(5000)
+      heard(
+        mgr,
+        `${'Что такое зачем нужен как устроен'.split(' ')[i % 3]} ${'абвгдежзиклм'[i % 12].repeat(6)}${i} в вашем проекте?`,
+        12_000 + i * 5000,
+        14_000 + i * 5000
+      )
+      expect(mgr.snap.candidates.length).toBeLessThanOrEqual(3)
+    }
+    // Two minutes: say and points of one question per 20 s.
+    expect(adapter.calls.length - before).toBeLessThanOrEqual(12)
   })
 
   it('waits for the end of a phrase that continues it, and for that only', async () => {
@@ -922,6 +983,123 @@ describe('requests while the interviewer goes on talking', () => {
   })
 })
 
+describe('answer-now pressed while the model is stuck', () => {
+  const GC = 'Как работает сборщик мусора в Java?'
+  const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
+  /** Those of the requests that `hang` never give a character. */
+  async function stuck(hang: (nth: number) => boolean, opts: SetupOpts = {}) {
+    const s = setup({ autoAnswer: false, settleSpeech: quiet, local: false, cloudConsent: true, timeoutMs: 30_000, ...opts })
+    const stream = s.adapter.stream.bind(s.adapter)
+    const calls: { aborted: boolean }[] = []
+    const open = new Set<AbortSignal>()
+    let most = 0
+    s.adapter.stream = async function* (req, signal) {
+      const call = { aborted: false }
+      calls.push(call)
+      open.add(signal)
+      most = Math.max(most, [...open].filter((x) => !x.aborted).length)
+      try {
+        if (!hang(calls.length)) {
+          yield* stream(req, signal)
+          return
+        }
+        await new Promise<void>((_, reject) =>
+          signal.addEventListener('abort', () => {
+            call.aborted = true
+            reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+          })
+        )
+      } finally {
+        open.delete(signal)
+      }
+    }
+    s.mgr.start({ mode: 'live' })
+    heard(s.mgr, GC, 0, 2000)
+    s.mgr.answerNow('say', 'hotkey')
+    await tick(0)
+    const press = async () => {
+      s.mgr.answerNow('say', 'hotkey')
+      await tick(0)
+    }
+    return { ...s, calls, press, most: () => most }
+  }
+
+  it('asks again and drops the stuck stream', async () => {
+    const { mgr, calls, press, most } = await stuck((n) => n === 1)
+    await tick(9900)
+    await press()
+    expect(calls).toHaveLength(1)
+    await tick(200)
+    await press()
+    expect(calls[0].aborted).toBe(true)
+    expect(mgr.snap.state).toBe('generating')
+    await tick(1000)
+    expect(mgr.snap.answers.say).toMatchObject({ status: 'done', text: `answer for ${GC}` })
+    expect(mgr.snap.answers.points?.status).toBe('done')
+    expect(mgr.snap.state).toBe('answer_ready')
+    expect(calls).toHaveLength(3)
+    expect(most()).toBeLessThanOrEqual(2)
+  })
+
+  it('however often it is pressed, a stuck model gets one request in 10 s and never two at a time', async () => {
+    const { mgr, calls, press, most } = await stuck(() => true)
+    for (let ms = 0; ms < 60_000; ms += 200) {
+      await press()
+      await tick(200)
+    }
+    // Retries of the provider timeout included.
+    expect(calls.length).toBeLessThanOrEqual(7)
+    expect(most()).toBe(1)
+    expect(mgr.snap.answers.say?.status).toBe('streaming')
+  })
+
+  it('a stream that has given a character is never dropped, a local one gets twice the time', async () => {
+    const writing = await stuck(() => false, { delayMs: 12_000 })
+    await tick(13_000)
+    expect(writing.mgr.snap.answers.say).toMatchObject({ status: 'streaming', text: 'answer ' })
+    await writing.press()
+    await tick(180_000)
+    expect(writing.mgr.snap.answers.say).toMatchObject({ status: 'done', text: `answer for ${GC}` })
+    expect(writing.calls).toHaveLength(2)
+
+    const local = await stuck((n) => n === 1, { local: true })
+    await tick(15_000)
+    await local.press()
+    expect(local.calls).toHaveLength(1)
+    await tick(5100)
+    await local.press()
+    expect(local.calls[0].aborted).toBe(true)
+  })
+
+  it('is judged by its own stream, not by another one', async () => {
+    const { mgr, calls } = await stuck((n) => n > 1)
+    await tick(12_000)
+    expect(mgr.snap.answers).toMatchObject({ say: { status: 'done' }, points: { status: 'streaming' } })
+    mgr.answerNow('deep', 'manual')
+    await tick(1000)
+    mgr.answerNow('deep', 'manual')
+    await tick(0)
+    expect(calls).toHaveLength(3)
+  })
+
+  it('«more» that is stuck is asked again as well', async () => {
+    const { mgr, calls } = await stuck((n) => n === 3)
+    await tick(1000)
+    expect(mgr.snap.answers.points?.status).toBe('done')
+    for (const ms of [5000, 5100, 1000]) {
+      mgr.answerNow('deep', 'manual')
+      await tick(ms)
+    }
+    expect(mgr.snap.answers.deep?.status).toBe('done')
+    expect(calls.map((c) => c.aborted)).toEqual([false, false, true, false])
+    expect(mgr.snap.answers.say?.status).toBe('done')
+  })
+})
+
 describe('answer-now pressed again', () => {
   const GC = 'Как работает сборщик мусора в Java?'
   const setupAsked = (opts: SetupOpts = {}) => {
@@ -993,6 +1171,104 @@ describe('answer-now pressed again', () => {
     for (let i = 0; i < 4; i++) mgr.answerNow('deep', 'manual')
     await until(() => mgr.snap.answers.deep?.status === 'done' && done(mgr))
     expect(adapter.calls).toHaveLength(3)
+  })
+})
+
+describe('the warning about all Windows audio beside ordinary notices', () => {
+  const why = LOOPBACK_REASON.helper_failed
+  const fallback = { source: 'remote', state: 'warn', k: SYSTEM_FALLBACK, v: { why } }
+  const warning = (reason: string = why) => tMsg(SYSTEM_FALLBACK_NOTICE, { why: reason })
+
+  beforeEach(() => setLang('ru'))
+  afterEach(() => setLang('en'))
+
+  function live(opts: SetupOpts = {}) {
+    const s = setup({ settleSpeech: quiet, ...opts })
+    const status = fallbackNotifier(s.mgr)
+    s.mgr.start({ mode: 'live' })
+    return { ...s, status }
+  }
+
+  it('outlives every notice that comes and goes', () => {
+    const { mgr, status } = live()
+    mgr.notice('Снимок не отправлен')
+    status(fallback)
+    expect(mgr.snap.notice).toBe(`Снимок не отправлен ${warning()}`)
+    mgr.notice('Распознавание не успевает')
+    expect(mgr.snap.notice).toBe(`Распознавание не успевает ${warning()}`)
+    mgr.notice(null)
+    expect(mgr.snap.notice).toBe(warning())
+    status({ ...fallback, v: { why: LOOPBACK_REASON.helper_missing } })
+    expect(mgr.snap.notice).toBe(warning(LOOPBACK_REASON.helper_missing))
+    mgr.notice('Снимок не отправлен')
+    status({ source: 'remote', state: 'ok', k: 'Sonar Chat' })
+    expect(mgr.snap.notice).toBe('Снимок не отправлен')
+  })
+
+  it('outlives the switch to the fallback model and the press with nothing to answer', async () => {
+    const { mgr, status } = live({ failLocal: true, cloudConsent: true })
+    status(fallback)
+    mgr.answerNow('say', 'hotkey')
+    await sleep(5)
+    expect(mgr.snap.notice).toBe(`${t('Пока нечего отвечать — вопрос не распознан')} ${warning()}`)
+    mgr.askTyped('Как работает сборщик мусора в Java?')
+    await until(() => !!mgr.snap.notice?.includes('Переключено на'), 5000)
+    expect(mgr.snap.notice?.endsWith(warning())).toBe(true)
+  })
+
+  it('speaks the language the interface is switched to', () => {
+    const { mgr, status } = live()
+    status(fallback)
+    mgr.notice('x')
+    setLang('en')
+    mgr.retranslateStatuses()
+    expect(mgr.snap.notice).toBe(`x ${warning()}`)
+    expect(mgr.snap.notice).toContain('ALL Windows audio')
+  })
+
+  it('ends with its session, the ordinary notice stays', () => {
+    const { mgr, status } = live()
+    status(fallback)
+    mgr.notice('x')
+    mgr.stop()
+    expect(mgr.snap.notice).toBe('x')
+    mgr.start({ mode: 'live' })
+    expect(mgr.snap.notice).toBeNull()
+    mgr.notice('y')
+    expect(mgr.snap.notice).toBe('y')
+  })
+
+  it('a notice written past the manager is kept when a warning comes', () => {
+    const { mgr, status } = live()
+    mgr.snap.notice = 'Прошлая сессия завершилась аварийно'
+    status(fallback)
+    expect(mgr.snap.notice).toBe(`Прошлая сессия завершилась аварийно ${warning()}`)
+  })
+})
+
+describe('stop while an answer is being written', () => {
+  it('leaves the session stopped', async () => {
+    for (const end of ['stop', 'panic'] as const) {
+      const { mgr } = setup({ delayMs: 20 })
+      mgr.start({ mode: 'live' })
+      heard(mgr, 'Как работает сборщик мусора в Java?', 0, 2000)
+      await until(() => !!mgr.snap.answers.say?.text)
+      mgr[end]()
+      expect(mgr.snap.state).toBe('stopped')
+      await sleep(100)
+      expect(mgr.snap.state).toBe('stopped')
+      expect(mgr.snap.answers.say?.status).toBe('cancelled')
+    }
+  })
+
+  it('does not touch the state of the next session', async () => {
+    const { mgr } = setup({ delayMs: 20 })
+    mgr.start({ mode: 'live' })
+    heard(mgr, 'Как работает сборщик мусора в Java?', 0, 2000)
+    await until(() => !!mgr.snap.answers.say?.text)
+    mgr.start({ mode: 'live' })
+    await sleep(100)
+    expect(mgr.snap.state).toBe('listening')
   })
 })
 
