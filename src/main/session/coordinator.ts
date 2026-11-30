@@ -114,6 +114,7 @@ export class QuestionCoordinator {
     }
 
     const a = this.activeQ
+    let rest: string | null = null
     if (a && a.source === u.source) {
       const sim = similarity(a.text, text)
       if (sim >= this.opts.dupThreshold && u.endMs - a.endMs < this.opts.dupWindowMs) {
@@ -141,10 +142,14 @@ export class QuestionCoordinator {
       const tail = a.endMs === this.cutEndMs && Math.abs(gap) <= CLOCK_JITTER_MS
       // Once answered, the question is final: merging later speech into it would wipe the answer being read.
       const open = a.status !== 'answered'
-      if (open && (tail || (gap >= 0 && gap <= this.opts.continuationGapMs && kind !== 'unknown'))) {
+      const joins = tail || (gap >= 0 && gap <= this.opts.continuationGapMs && kind !== 'unknown')
+      const full = `${a.text} ${text}`
+      if (open && joins) {
         tracked.consumed = true
-        return this.revise(a, `${a.text} ${text}`, u.endMs, mergeKind(a.kind, kind))
+        return this.revise(a, full, u.endMs, mergeKind(a.kind, kind))
       }
+      // In practice mode my own voice soon after the answer is me reading it aloud, not more of the question.
+      if (joins && kind !== 'unknown' && u.source === 'remote') rest = full
       if (kind === 'follow_up' && confidence === 'high' && u.startMs - a.endMs <= this.opts.followUpWindowMs) {
         const full = `${a.text} → ${text}`
         if (!open) return this.ask(full, { ...u, text: full }, a.kind, tracked, hold)
@@ -161,6 +166,10 @@ export class QuestionCoordinator {
 
     const askable = kind === 'question' || kind === 'coding_task' || kind === 'screen_reference' || kind === 'follow_up'
     if (askable && confidence === 'high') return this.ask(text, u, kind, tracked, hold)
+    if (a && rest) {
+      tracked.consumed = true
+      return this.propose(rest, { ...u, text: rest, startMs: a.startMs }, mergeKind(a.kind, kind), true)
+    }
     if (askable) return this.propose(text, u, kind, false)
     return { type: 'ignore', reason: kind }
   }

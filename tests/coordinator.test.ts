@@ -157,10 +157,65 @@ describe('QuestionCoordinator', () => {
 
     it('speech after an answered question never rewrites it', () => {
       const c = answered()
-      expect(c.onUtterance(say('Ну и вообще про память расскажите', 2500, 4000)).type).not.toBe('revise')
       const d = c.onUtterance(say('А почему именно так?', 8000, 9000), true)
       expect(d.type === 'candidate' && d.candidate).toMatchObject({ text: `${GC} → А почему именно так?`, held: true })
       expect(c.active).toMatchObject({ text: GC, revision: 1 })
+    })
+
+    it('its second half waits together with the first, and the answer stays', () => {
+      for (const half of ['и про поколения объектов в куче', 'или нет?']) {
+        const c = answered()
+        const d = c.onUtterance(say(half, 5400, 7000), true)
+        expect(d.type === 'candidate' && d.candidate).toMatchObject({ text: `${GC} ${half}`, kind: 'question', held: true })
+        expect(c.active).toMatchObject({ text: GC, revision: 1 })
+        const m = c.manual('hotkey')
+        expect(m.type === 'new' && m.question).toMatchObject({ text: `${GC} ${half}`, startMs: 0, endMs: 7000 })
+        expect(c.manual('hotkey').type).toBe('reanswer')
+      }
+    })
+
+    it('the second half goes on joining, and a dismissed one is not brought back', () => {
+      const c = answered()
+      c.onUtterance(say('и про поколения объектов в куче', 4000, 6000), true)
+      c.onUtterance(say('и про паузы при полной сборке', 8000, 10_000), true)
+      expect(c.candidates.map((x) => x.text)).toEqual([`${GC} и про поколения объектов в куче и про паузы при полной сборке`])
+      c.dismissCandidate(c.candidates[0].questionId)
+      expect(c.manual('hotkey').type).toBe('reanswer')
+    })
+
+    it('what was not a continuation before does not become a waiting question', () => {
+      const cases: [string, Parameters<QuestionCoordinator['onUtterance']>[0]][] = [
+        ['too late', say('и про поколения объектов в куче', 5600, 8000)],
+        ['overlapping', say('и про поколения объектов в куче', 1900, 4000)],
+        ['unknown', say('в куче', 2500, 3000)],
+        ['small talk', say('Спасибо', 2500, 3000)],
+        ['my voice', { ...say('и про поколения объектов в куче', 2500, 4000), source: 'user' }],
+        ['the question again', say(GC, 2500, 4000)]
+      ]
+      for (const [name, u] of cases) {
+        const c = answered()
+        c.onUtterance(u, true)
+        expect(c.candidates, name).toEqual([])
+      }
+      const own = answered()
+      own.onUtterance(say(THREADS, 2500, 4000), true)
+      expect(own.candidates.map((x) => x.text)).toEqual([THREADS])
+    })
+
+    it('in practice mode reading the answer aloud is not a second half', () => {
+      const c = coord(true)
+      const d = c.onUtterance({ ...say(GC, 0, 2000), source: 'user' })
+      c.markAnswered(d.type === 'new' ? d.question.questionId : '', 1)
+      expect(c.onUtterance({ ...say(STATEMENT, 3000, 5000), source: 'user' }, true).type).toBe('ignore')
+    })
+
+    it('the tail of a cut phrase whose answer is ready waits too, if there is something in it', () => {
+      const c = answered()
+      c.phraseCut()
+      c.onUtterance(say('в куче', 1900, 2300), true)
+      expect(c.candidates).toEqual([])
+      c.onUtterance(say('и про поколения объектов в куче', 1900, 4000), true)
+      expect(c.candidates.map((x) => x.text)).toEqual([`${GC} и про поколения объектов в куче`])
     })
 
     it('a follow-up after the reading time opens a new question that keeps the context', () => {
@@ -200,7 +255,7 @@ describe('QuestionCoordinator', () => {
 
     it('what was said after a waiting question does not hide it from the answer key', () => {
       const c = answered()
-      c.onUtterance(say(STATEMENT, 5000, 7000), true)
+      c.onUtterance(say(STATEMENT, 5600, 6000), true)
       c.onUtterance(say(THREADS, 10_000, 12_000), true)
       c.onUtterance(say('У нас в команде много кода на потоках', 30_000, 32_000), true)
       const m = c.manual('hotkey')

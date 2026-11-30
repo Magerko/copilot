@@ -524,6 +524,27 @@ describe('a question held while the answer is read, with auto-answer', () => {
     expect(lost.active()).toBe(THREADS)
   })
 
+  it('the second half of an answered question is answered with the first, the answer on screen stays until then', async () => {
+    for (const autoAnswer of [true, false]) {
+      const { mgr, adapter, settings } = setup({ delayMs: 1, settleSpeech: quiet, autoAnswer })
+      mgr.start({ mode: 'live' })
+      mgr.settingsChanged()
+      heard(mgr, GC, 0, 2000)
+      if (!autoAnswer) mgr.answerNow('say', 'hotkey')
+      await tick(100)
+      heard(mgr, 'и про поколения объектов в куче', 4000, 6000)
+      expect(mgr.snap.answers.say?.text).toBe(`answer for ${GC}`)
+      await tick(HOLD - 200)
+      expect(mgr.snap.activeQuestion?.text).toBe(GC)
+      await tick(10 * HOLD)
+      expect(adapter.calls).toHaveLength(autoAnswer ? 4 : 2)
+      if (!settings.autoAnswer) mgr.answerNow('say', 'hotkey')
+      await tick(100)
+      expect(mgr.snap.answers.say?.text).toBe(`answer for ${GC} и про поколения объектов в куче`)
+      expect(adapter.calls).toHaveLength(4)
+    }
+  })
+
   it('with auto-answer off only the key answers it', async () => {
     const { mgr, adapter, active, said } = await waiting({ autoAnswer: false })
     await tick(10 * HOLD)
