@@ -37,7 +37,7 @@ interface Bridge {
   onScroll(cb: (dir: number) => void): () => void
   onPickerInit(cb: (m: PickerInit) => void): () => void
   sendAudio(m: unknown): void
-  sendAudioCut(id: number): void
+  sendAudioCut(id: number, cut: boolean): void
   sendLevel(m: unknown): void
   sendAudioStatus(m: unknown): void
 }

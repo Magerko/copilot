@@ -718,8 +718,8 @@ function registerIpc(): void {
       })
     }
   )
-  ipcMain.on('km:audio-cut', (e, id: number) => {
-    if (e.sender === dashboard?.webContents) settler.acknowledge(id)
+  ipcMain.on('km:audio-cut', (e, id: number, cut: boolean) => {
+    if (e.sender === dashboard?.webContents) settler.acknowledge(id, cut === true)
   })
   ipcMain.on('km:csp', (_e, m: { url: string; directive: string }) => {
     log('renderer_blocked', { url: String(m.url).split('?')[0].slice(0, 200), by: 'csp', directive: String(m.directive).slice(0, 40) })

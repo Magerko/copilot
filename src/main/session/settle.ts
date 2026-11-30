@@ -13,8 +13,8 @@ export interface SettleDeps {
 }
 
 export interface SpeechWait {
-  /** Resolves when the phrase has been transcribed, or the wait ran out or was cancelled; never rejects. */
-  done: Promise<void>
+  /** Resolves when the phrase has been transcribed, or the wait ran out or was cancelled; true if it was cut short. Never rejects. */
+  done: Promise<boolean>
   /** Cuts the phrase right away instead of at its next pause. */
   hurry(): void
   cancel(): void
@@ -23,22 +23,29 @@ export interface SpeechWait {
 /** Both waits are bounded: a stuck window or recognizer must not swallow the key press. */
 export class SpeechSettler {
   private lastId = 0
-  private waiting: { id: number; done: () => void } | null = null
+  private waiting: { id: number; done: (cut: boolean) => void } | null = null
 
   constructor(private d: SettleDeps) {}
 
   /** The audio of the cut phrase is sent on the same ordered channel just before this. */
-  acknowledge(id: number): void {
-    if (this.waiting?.id === id) this.waiting.done()
+  acknowledge(id: number, cut: boolean): void {
+    if (this.waiting?.id === id) this.waiting.done(cut)
   }
 
   settle(sources: Source[]): SpeechWait {
     const id = ++this.lastId
     let cutting = true
+    let wasCut = false
     let cancel = () => {}
     const cancelled = new Promise<void>((resolve) => (cancel = resolve))
     const cut = new Promise<void>((resolve) => {
-      this.waiting = { id, done: resolve }
+      this.waiting = {
+        id,
+        done: (c) => {
+          wasCut ||= c
+          resolve()
+        }
+      }
       if (!this.d.cut(id, sources, 'pause')) resolve()
     })
     const run = async () => {
@@ -47,7 +54,10 @@ export class SpeechSettler {
       await within(SETTLE_MS, this.d.transcribed(sources), cancelled)
     }
     return {
-      done: run().catch(() => {}),
+      done: run().then(
+        () => wasCut,
+        () => wasCut
+      ),
       hurry: () => {
         if (cutting) this.d.cut(id, sources, 'now')
       },

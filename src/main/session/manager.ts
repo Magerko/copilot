@@ -351,12 +351,12 @@ export class SessionManager {
     // The transcript on screen is ahead of the coordinator, which only gets finished phrases.
     const press = this.d.settleSpeech(this.answerUserSource ? ['remote', 'user'] : ['remote'])
     this.setPress(press)
-    const proceed = () => {
+    const proceed = (cut: boolean) => {
       if (this.press !== press) return
       this.setPress(null)
-      this.answerHeard(trigger, before)
+      this.answerHeard(trigger, before, cut)
     }
-    press.done.then(proceed, proceed)
+    press.done.then(proceed, () => proceed(false))
   }
 
   private setPress(press: SpeechWait | null): void {
@@ -373,10 +373,10 @@ export class SessionManager {
     this.setPress(null)
   }
 
-  private answerHeard(trigger: 'manual' | 'hotkey', before = this.activeKey()): void {
+  private answerHeard(trigger: 'manual' | 'hotkey', before = this.activeKey(), cut = false): void {
     if (!this.coord) return
     const dec = this.coord.manual(trigger)
-    this.coord.phraseCut()
+    this.coord.phraseCut(cut)
     const say = this.board.answers.say?.status
     // Auto-answer may have taken the very phrase this press waited for.
     if (dec.type === 'reanswer' && before !== this.activeKey() && (say === 'streaming' || say === 'done')) {

@@ -107,7 +107,10 @@ const heard = (mgr: SessionManager, text: string, startMs: number, endMs: number
   mgr.onSegment({ sessionId: mgr.snap.sessionId!, segmentId: `s${startMs}`, source, startMs, endMs, text, isFinal: true, lang: 'ru' })
 
 /** Nothing is being spoken. */
-const quiet = (): SpeechWait => ({ done: Promise.resolve(), hurry: () => {}, cancel: () => {} })
+const quiet = (): SpeechWait => ({ done: Promise.resolve(false), hurry: () => {}, cancel: () => {} })
+
+/** The phrase being spoken is cut short. */
+const cutShort = (): SpeechWait => ({ ...quiet(), done: Promise.resolve(true) })
 
 /** Each press waits until the test lets it through. */
 function presses() {
@@ -121,7 +124,9 @@ function presses() {
   const settleSpeech = (sources: Source[]): SpeechWait => {
     const hurry = vi.fn<() => void>()
     const cancel = vi.fn<() => void>()
-    const done = new Promise<void>((resolve, reject) => waits.push({ sources, finish: resolve, fail: () => reject(new Error('settle')), hurry, cancel }))
+    const done = new Promise<boolean>((resolve, reject) =>
+      waits.push({ sources, finish: () => resolve(true), fail: () => reject(new Error('settle')), hurry, cancel })
+    )
     return { done, hurry, cancel }
   }
   return { waits, settleSpeech }
@@ -251,7 +256,7 @@ describe('answer-now during a phrase', () => {
 
   it('keeps answering when the rest of the question arrives with auto-answer off', async () => {
     for (const start of ['Чем отличается процесс', 'Расскажите, чем отличается процесс от потока']) {
-      const { mgr } = setup({ autoAnswer: false, delayMs: 20, settleSpeech: quiet })
+      const { mgr } = setup({ autoAnswer: false, delayMs: 20, settleSpeech: cutShort })
       mgr.start({ mode: 'live' })
       heard(mgr, start, 0, 2000)
       mgr.answerNow('say', 'hotkey')
@@ -823,19 +828,81 @@ describe('requests while the interviewer goes on talking', () => {
   })
 
   it('the tail of a cut phrase is answered once more, and only once', async () => {
-    const { mgr, calls } = await talk({ autoAnswer: false, press: true, firstTokenMs: 4600, from: 1900 })
+    const { mgr, calls } = await talk({ autoAnswer: false, press: true, firstTokenMs: 4600, from: 1900, settleSpeech: cutShort })
     expect(mgr.snap.activeQuestion).toMatchObject({ text: `${GC} ${phrase(0)}`, revision: 2 })
     expect(calls()).toBe(3)
     expect(mgr.snap.answers.points?.status).toBe('done')
   })
 
   it('the tail of a phrase whose answer failed does not ask again by itself', async () => {
-    const { mgr, calls } = await talk({ autoAnswer: false, press: true, broken: true, from: 1900 })
+    const { mgr, calls } = await talk({ autoAnswer: false, press: true, broken: true, from: 1900, settleSpeech: cutShort })
     expect(calls()).toBe(2)
     expect(mgr.snap.answers.say?.status).toBe('error')
     mgr.answerNow('say', 'hotkey')
     await tick(100)
     expect(calls()).toBe(4)
+  })
+
+  it('the tail of a cut phrase is not lost, whatever the pause, the model, the mode and auto-answer', async () => {
+    const Q = 'Расскажите, когда вы используете блокировки,'
+    const TAIL = 'в базе данных.'
+    for (const mode of ['live', 'practice'] as const)
+      for (const autoAnswer of [true, false])
+        for (const model of ['fast', 'slow'] as const)
+          for (const gap of [0, 250, 400, 800, 1500, 2500]) {
+            const label = [mode, autoAnswer ? 'auto' : 'key', model, gap].join(' ')
+            const { mgr, adapter } = setup({ autoAnswer, settleSpeech: cutShort, delayMs: model === 'fast' ? 20 : 3000 })
+            const source: Source = mode === 'live' ? 'remote' : 'user'
+            mgr.start({ mode })
+            mgr.settingsChanged()
+            heard(mgr, Q, 0, 2000, source)
+            mgr.answerNow('say', 'hotkey')
+            await tick(gap + 1500)
+            expect(mgr.snap.answers.say?.status, label).toBe(model === 'fast' ? 'done' : 'streaming')
+            const before = adapter.calls.length
+            heard(mgr, TAIL, 2000 + gap, 3500 + gap, source)
+            await tick(0)
+            if (gap === 2500) {
+              // Not a tail: a continuation as without a press, and nothing more is asked by the key alone.
+              if (!autoAnswer) expect([mgr.snap.activeQuestion?.revision, adapter.calls.length], label).toEqual([1, before])
+              mgr.stop()
+              continue
+            }
+            if (model === 'fast') {
+              expect(mgr.snap.answers.say?.text, label).toBe(`answer for ${Q}`)
+              expect(mgr.snap.candidates, label).toMatchObject([{ text: `${Q} ${TAIL}`, held: true }])
+              expect(adapter.calls.length, label).toBe(before)
+              if (!autoAnswer) mgr.answerNow('say', 'hotkey')
+            } else {
+              expect(mgr.snap.activeQuestion, label).toMatchObject({ text: `${Q} ${TAIL}`, revision: 2 })
+            }
+            await tick(60_000)
+            expect(mgr.snap.answers.say, label).toMatchObject({ status: 'done', text: `answer for ${Q} ${TAIL}` })
+            // One more answer at most: say and points.
+            expect(adapter.calls.length - before, label).toBe(2)
+            mgr.stop()
+          }
+  })
+
+  it('a new question right behind a cut phrase waits beside the answer', async () => {
+    const NEW = 'Чем отличается процесс от потока?'
+    for (const autoAnswer of [true, false])
+      for (const delayMs of [20, 1000]) {
+        const { mgr, adapter } = setup({ autoAnswer, settleSpeech: cutShort, delayMs })
+        mgr.start({ mode: 'live' })
+        mgr.settingsChanged()
+        heard(mgr, GC, 0, 2000)
+        mgr.answerNow('say', 'hotkey')
+        await tick(1500)
+        heard(mgr, NEW, 2400, 4000)
+        expect(mgr.snap.candidates).toMatchObject([{ text: NEW, held: true }])
+        await tick(15_000)
+        expect(mgr.snap.answers.say).toMatchObject({ status: 'done', text: `answer for ${GC}` })
+        await tick(60_000)
+        expect(mgr.snap.activeQuestion?.text).toBe(autoAnswer ? NEW : GC)
+        expect(adapter.calls).toHaveLength(autoAnswer ? 4 : 2)
+        mgr.stop()
+      }
   })
 
   it('without a press nothing is asked', async () => {

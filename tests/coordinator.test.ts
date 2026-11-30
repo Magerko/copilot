@@ -121,7 +121,7 @@ describe('QuestionCoordinator', () => {
   })
 
   it('the tail of a phrase cut by answer-now joins the question despite clock jitter and a short text', () => {
-    for (const tail of ['Как он работает в Java?', 'в Java']) {
+    for (const tail of ['и как он работает в Java?', 'в Java']) {
       const c = coord()
       c.onUtterance({ source: 'remote', text: 'Как работает сборщик мусора?', startMs: 0, endMs: 2000 })
       c.manual('hotkey')
@@ -131,6 +131,97 @@ describe('QuestionCoordinator', () => {
       // Only the piece right behind the cut is its tail.
       expect(c.onUtterance({ source: 'remote', text: 'угу да', startMs: 3100, endMs: 3400 }).type).not.toBe('revise')
     }
+  })
+
+  describe('behind a phrase that answer-now has cut', () => {
+    const Q = 'Когда вы используете блокировки'
+    const states = ['open', 'answered', 'failed'] as const
+
+    function cut(state: (typeof states)[number], source: 'remote' | 'user', wasCut = true) {
+      const c = coord(true)
+      const u = (text: string, startMs: number) => ({ source, text, startMs, endMs: startMs + 1500 })
+      const d = c.onUtterance({ source, text: Q, startMs: 0, endMs: 2000 })
+      c.manual('hotkey')
+      c.phraseCut(wasCut)
+      if (state === 'answered') c.markAnswered(d.type === 'new' ? d.question.questionId : '', 1)
+      const hear = (text: string, gap: number, joins: 'any' | 'tail' = 'tail') => c.onUtterance(u(text, 2000 + gap), true, state === 'failed' ? 'none' : joins)
+      return { c, hear }
+    }
+
+    it('its tail joins it, revising an answer that is not ready and waiting beside one that is', () => {
+      for (const state of states)
+        for (const source of ['remote', 'user'] as const)
+          for (const text of ['в базе', 'в базе данных.', 'в базе данных?', 'и какие алгоритмы для этого есть', 'почему именно там'])
+            for (const gap of [-300, 0, 250, 400, 800, 1500]) {
+              const { c, hear } = cut(state, source)
+              const d = hear(text, gap)
+              const label = [state, source, text, gap].join(' ')
+              if (state === 'open') expect(d.type === 'revise' && [d.tail, d.question.text], label).toEqual([true, `${Q} ${text}`])
+              else {
+                expect(c.candidates, label).toMatchObject([{ text: `${Q} ${text}`, held: true }])
+                expect(c.active, label).toMatchObject({ text: Q, revision: 1 })
+                const m = c.manual('hotkey')
+                expect(m.type === 'new' && m.question.text, label).toBe(`${Q} ${text}`)
+              }
+            }
+    })
+
+    it('it is taken once', () => {
+      for (const state of states) {
+        const { c, hear } = cut(state, 'remote')
+        hear('в базе', 0)
+        const before = [c.active?.text, ...c.candidates.map((x) => x.text)]
+        hear('и ещё', 1500)
+        expect([c.active?.text, ...c.candidates.map((x) => x.text)], state).toEqual(before)
+      }
+    })
+
+    it('what comes too late or too early, or with no cut at all, is not its tail', () => {
+      for (const state of states) {
+        for (const gap of [-301, 1501, 2500]) {
+          const { c, hear } = cut(state, 'user')
+          expect(hear('в базе', gap).type, `${state} ${gap}`).toBe('ignore')
+          expect(c.active?.text).toBe(Q)
+        }
+        const { c, hear } = cut(state, 'user', false)
+        expect(hear('в базе', 0).type, state).toBe('ignore')
+        expect(hear('и в базе данных тоже', 0).type, state).toBe('ignore')
+        expect(c.candidates).toEqual([])
+      }
+      // The second press found nothing to cut.
+      const { c, hear } = cut('open', 'remote')
+      c.phraseCut(false)
+      expect(hear('в базе', 400).type).toBe('ignore')
+    })
+
+    it('a new question, small talk or a repetition is not its tail', () => {
+      const news = ['Чем отличается процесс от потока?', 'Так, расскажите про индексы в базе данных', 'Напишите функцию разворота связного списка']
+      for (const state of states)
+        for (const source of ['remote', 'user'] as const)
+          for (const joins of ['any', 'tail'] as const) {
+            for (const text of news) {
+              const { c, hear } = cut(state, source)
+              hear(text, 400, joins)
+              expect(c.active, text).toMatchObject({ text: Q, revision: 1 })
+              expect(c.candidates, text).toMatchObject([{ text, held: true }])
+            }
+            for (const text of ['Спасибо', Q]) {
+              const { c, hear } = cut(state, source)
+              hear(text, 400, joins)
+              expect(c.active, text).toMatchObject({ text: Q, revision: 1 })
+              expect(c.candidates, text).toEqual([])
+            }
+          }
+    })
+
+    it('a repetition of an earlier question is not its tail either', () => {
+      const c = coord()
+      c.onUtterance({ source: 'remote', text: 'Чем отличается процесс от потока', startMs: 0, endMs: 2000 })
+      c.onUtterance({ source: 'remote', text: Q, startMs: 6000, endMs: 8000 })
+      c.manual('hotkey')
+      c.phraseCut()
+      expect(c.onUtterance({ source: 'remote', text: 'Чем отличается процесс от потока', startMs: 8200, endMs: 10_000 }, true, 'tail').type).toBe('duplicate')
+    })
   })
 
   it('the tail of a question whose answer failed waits for the key with it, however short', () => {
@@ -219,11 +310,9 @@ describe('QuestionCoordinator', () => {
       expect(c.onUtterance({ ...say(STATEMENT, 3000, 5000), source: 'user' }, true).type).toBe('ignore')
     })
 
-    it('the tail of a cut phrase whose answer is ready waits too, if there is something in it', () => {
+    it('the tail of a cut phrase whose answer is ready waits too', () => {
       const c = answered()
       c.phraseCut()
-      c.onUtterance(say('в куче', 1900, 2300), true)
-      expect(c.candidates).toEqual([])
       c.onUtterance(say('и про поколения объектов в куче', 1900, 4000), true)
       expect(c.candidates.map((x) => x.text)).toEqual([`${GC} и про поколения объектов в куче`])
     })

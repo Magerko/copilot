@@ -83,7 +83,7 @@ export class Vad {
   private sinceStart = 0
   private startAt = 0
   private id = ''
-  private cutting: { done: () => void; timer: ReturnType<typeof setTimeout> } | null = null
+  private cutting: { done: (cut: boolean) => void; timer: ReturnType<typeof setTimeout> } | null = null
 
   constructor(
     private onPartial: (u: Utterance) => void,
@@ -136,31 +136,30 @@ export class Vad {
     if (this.active) this.finish(false)
   }
 
-  /** Resolves once the phrase being spoken, if any, has been emitted. */
-  cut(when: CutWhen): Promise<void> {
-    this.endCut()
-    if (when === 'never' || !this.active) return Promise.resolve()
-    if (when === 'now' || this.silence >= CUT_PAUSE_FRAMES) {
-      this.cutHere()
-      return Promise.resolve()
-    }
+  /** Resolves once the phrase being spoken, if any, has been emitted; true when it was cut short. */
+  cut(when: CutWhen): Promise<boolean> {
+    if (this.active && (when === 'now' || (when === 'pause' && this.silence >= CUT_PAUSE_FRAMES))) return Promise.resolve(this.cutHere())
+    this.endCut(false)
+    if (when !== 'pause' || !this.active) return Promise.resolve(false)
     return new Promise((done) => (this.cutting = { done, timer: setTimeout(() => this.cutHere(), CUT_LIMIT_MS) }))
   }
 
-  private cutHere(): void {
+  private cutHere(): boolean {
     // A phrase with too little speech to keep goes on, or its first words would be lost.
-    if (this.speech >= this.cfg.minSpeechFrames) this.finish(false)
-    this.endCut()
+    const enough = this.speech >= this.cfg.minSpeechFrames
+    if (enough) this.finish(false, true)
+    this.endCut(false)
+    return enough
   }
 
-  private endCut(): void {
+  private endCut(cut: boolean): void {
     if (!this.cutting) return
     clearTimeout(this.cutting.timer)
-    this.cutting.done()
+    this.cutting.done(cut)
     this.cutting = null
   }
 
-  private finish(trimTail: boolean): void {
+  private finish(trimTail: boolean, cut = false): void {
     const keep = trimTail ? this.frames.slice(0, this.frames.length - Math.floor(this.cfg.hangoverFrames * 0.6)) : this.frames
     const u = { id: this.id, startAt: this.startAt, pcm: toInt16(keep) }
     const enough = this.speech >= this.cfg.minSpeechFrames
@@ -170,7 +169,7 @@ export class Vad {
     this.speech = 0
     this.silence = 0
     if (enough) this.onFinal(u)
-    this.endCut()
+    this.endCut(cut)
   }
 }
 
@@ -274,8 +273,9 @@ export class CaptureController {
     await Promise.all((Object.keys(this.channels) as Source[]).map((src) => this.close(src, true)))
   }
 
-  async cut(sources: Source[], when: CutWhen): Promise<void> {
-    await Promise.all(sources.map((src) => this.channels[src]?.vad.cut(when)))
+  async cut(sources: Source[], when: CutWhen): Promise<boolean> {
+    const cuts = await Promise.all(sources.map((src) => this.channels[src]?.vad.cut(when)))
+    return cuts.includes(true)
   }
 
   private async open(source: Source): Promise<void> {

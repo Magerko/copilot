@@ -27,7 +27,7 @@ const api = {
   onScroll: on('km:scroll'),
   onPickerInit: on('km:picker-init'),
   sendAudio: (m: unknown) => ipcRenderer.send('km:audio', m),
-  sendAudioCut: (id: number) => ipcRenderer.send('km:audio-cut', id),
+  sendAudioCut: (id: number, cut: boolean) => ipcRenderer.send('km:audio-cut', id, cut),
   sendLevel: (m: unknown) => ipcRenderer.send('km:level', m),
   sendAudioStatus: (m: unknown) => ipcRenderer.send('km:audio-status', m)
 }

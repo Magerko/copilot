@@ -1,5 +1,5 @@
 import type { Candidate, QuestionEvent, QuestionTrigger, Source, UtteranceKind } from '@shared/types'
-import { classify, isExpandRequest, similarity } from './detector'
+import { classify, isExpandRequest, similarity, startsQuestion } from './detector'
 
 export interface Utterance {
   source: Source
@@ -43,6 +43,9 @@ export const DEFAULT_COORDINATOR: CoordinatorOptions = {
 
 // The end of a cut phrase and the start of its tail are timed by different clocks.
 const CLOCK_JITTER_MS = 300
+// How far behind a cut its tail may start. The cut takes 240 ms of the pause and the preroll of the next phrase as much again,
+// so this is a real pause of up to 2 s: a breath or a search for a word. A longer one usually ends the turn.
+const CUT_TAIL_MS = 1500
 
 /** What may still join the active question: any of its continuations, only the tail of a cut phrase, or nothing. */
 export type Joins = 'any' | 'tail' | 'none'
@@ -126,6 +129,7 @@ export class QuestionCoordinator {
       return { type: 'ignore', reason: 'small_talk' }
     }
 
+    const dupOf = this.history.find((q) => u.endMs - q.endMs < this.opts.dupWindowMs && similarity(q.text, text) >= this.opts.dupThreshold)
     const a = this.activeQ
     let rest: string | null = null
     if (a && a.source === u.source) {
@@ -152,18 +156,26 @@ export class QuestionCoordinator {
     }
     if (a && a.source === u.source) {
       const gap = u.startMs - a.endMs
-      const tail = a.endMs === this.cutEndMs && Math.abs(gap) <= CLOCK_JITTER_MS
+      const behindCut = a.endMs === this.cutEndMs && gap >= -CLOCK_JITTER_MS && gap <= CUT_TAIL_MS && !dupOf
       // Once answered, the question is final: merging later speech into it would wipe the answer being read.
       const open = a.status !== 'answered'
       const full = `${a.text} ${text}`
-      const joins = tail || (gap >= 0 && gap <= this.opts.continuationGapMs && kind !== 'unknown' && this.fits(full, a.startMs, u.endMs))
-      const revisable = open && (tail ? allow !== 'none' : allow === 'any')
+      if (behindCut) {
+        this.cutEndMs = null
+        // The answer the user asked for goes on, and a new question waits beside it.
+        if (startsQuestion(text)) return this.ask(text, u, kind, tracked, true)
+        tracked.consumed = true
+        if (open && allow !== 'none') return { ...this.revise(a, full, u.endMs, mergeKind(a.kind, kind)), tail: true }
+        return this.propose(full, { ...u, text: full, startMs: a.startMs }, mergeKind(a.kind, kind), true)
+      }
+      const joins = gap >= 0 && gap <= this.opts.continuationGapMs && kind !== 'unknown' && this.fits(full, a.startMs, u.endMs)
+      const revisable = open && allow === 'any'
       if (revisable && joins) {
         tracked.consumed = true
-        return { ...this.revise(a, full, u.endMs, mergeKind(a.kind, kind)), ...(tail && { tail }) }
+        return this.revise(a, full, u.endMs, mergeKind(a.kind, kind))
       }
       // In practice mode my own voice soon after the answer is me reading it aloud, not more of the question.
-      if (joins && (kind !== 'unknown' || open) && u.source === 'remote') rest = full
+      if (joins && u.source === 'remote') rest = full
       if (kind === 'follow_up' && confidence === 'high' && u.startMs - a.endMs <= this.opts.followUpWindowMs) {
         if (!this.fits(a.text, a.startMs, u.endMs)) return this.ask(text, u, kind, tracked, hold)
         const full = `${a.text} → ${text}`
@@ -173,7 +185,6 @@ export class QuestionCoordinator {
       }
     }
 
-    const dupOf = this.history.find((q) => u.endMs - q.endMs < this.opts.dupWindowMs && similarity(q.text, text) >= this.opts.dupThreshold)
     if (dupOf) {
       tracked.consumed = true
       return { type: 'duplicate', of: dupOf.questionId }
@@ -230,9 +241,9 @@ export class QuestionCoordinator {
     return { type: 'ignore', reason: 'nothing_to_answer' }
   }
 
-  /** The user pressed answer-now: the phrase behind the active question may have been cut short, so its tail can follow. */
-  phraseCut(): void {
-    this.cutEndMs = this.activeQ?.endMs ?? null
+  /** Answer-now has been pressed; `cut`: it ended the phrase behind the active question short, so its tail can follow. */
+  phraseCut(cut = true): void {
+    this.cutEndMs = cut ? (this.activeQ?.endMs ?? null) : null
   }
 
   confirmCandidate(id: string, trigger: QuestionTrigger = 'manual'): Decision {

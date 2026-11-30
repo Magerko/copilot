@@ -39,6 +39,11 @@ const LEAD_UK =
 const EMBEDDED_ASK =
   /\b(i('d| would) like to (know|hear)|i('m| am) curious|tell us)\b|(хотел(ось)? бы (узнать|услышать)|интересно,? (как|что|почему))|(хотів би (дізнатися|почути)|цікаво,? (як|що|чому))/
 
+// An order to write code; unlike CODING it does not match a phrase that only mentions an algorithm.
+const CODING_ORDER = /^(write|implement|refactor|debug|reverse|напишите|напиши|реализуйте|реализуй|напишіть|реалізуйте|реалізуй)(?!\p{L})/u
+// Russian «ли» as the second word marks a yes/no question without «?» from ASR.
+const LI_PARTICLE = /^\S+ ли(?!\p{L})/u
+
 export function normalize(text: string): string {
   return text
     .toLowerCase()
@@ -51,20 +56,31 @@ function words(text: string): number {
   return text.split(/\s+/).filter(Boolean).length
 }
 
+function stripOpener(t: string): string {
+  return t.replace(/^(ok(ay)?|so|well|alright|хорошо|ладно|итак|так|окей|добре|гаразд|отже)[, ]+/, '')
+}
+
+/** A new question by its own words. A «?» alone is not enough: the rest of a question that was cut in two ends with it as well. */
+export function startsQuestion(raw: string): boolean {
+  const { kind, confidence } = classify(raw)
+  if (confidence !== 'high' || (kind !== 'question' && kind !== 'coding_task')) return false
+  const s = stripOpener(normalize(raw))
+  return [LEAD_EN, LEAD_RU, LEAD_UK, LI_PARTICLE, EMBEDDED_ASK, CODING_ORDER].some((r) => r.test(s))
+}
+
 export function classify(raw: string): Classification {
   const t = normalize(raw)
   const n = words(t)
   if (n === 0) return { kind: 'unknown', confidence: 'low' }
   const endsQ = /\?\s*$/.test(t)
-  const stripped = t.replace(/^(ok(ay)?|so|well|alright|хорошо|ладно|итак|так|окей|добре|гаразд|отже)[, ]+/, '')
+  const stripped = stripOpener(t)
   if (n <= 8 && SMALL_TALK.some((r) => r.test(stripped))) return { kind: 'small_talk', confidence: 'high' }
   if (FOLLOW_UP.some((r) => r.test(stripped))) return { kind: 'follow_up', confidence: endsQ || n >= 2 ? 'high' : 'low' }
   if (SCREEN.some((r) => r.test(stripped))) return { kind: 'screen_reference', confidence: 'high' }
   if (CODING.some((r) => r.test(stripped))) return { kind: 'coding_task', confidence: 'high' }
 
   const lead = LEAD_EN.test(stripped) || LEAD_RU.test(stripped) || LEAD_UK.test(stripped)
-  // Russian «ли» as the second word marks a yes/no question without «?» from ASR.
-  const liParticle = /^\S+ ли(?!\p{L})/u.test(stripped)
+  const liParticle = LI_PARTICLE.test(stripped)
   if (endsQ && n >= 3) return { kind: 'question', confidence: 'high' }
   if ((lead || liParticle) && n >= 4) return { kind: 'question', confidence: 'high' }
   if (EMBEDDED_ASK.test(stripped) && n >= 5) return { kind: 'question', confidence: 'high' }

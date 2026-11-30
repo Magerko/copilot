@@ -121,22 +121,22 @@ describe('remote playback device', () => {
     const token = vi.mocked(api.systemAudio.start).mock.calls[0][0]
     for (let i = 0; i < 40; i++) onNative({ token, pcm: new Float32Array(320).fill(0.1).buffer })
     const finals = () => vi.mocked(km.sendAudio).mock.calls.filter(([m]) => (m as { final: boolean }).final)
-    await capture.cut(['user'], 'pause')
+    expect(await capture.cut(['user'], 'pause')).toBe(false)
     expect(finals()).toHaveLength(0)
     const order: string[] = []
     vi.mocked(km.sendAudio).mockImplementation(() => void order.push('audio'))
-    const cut = capture.cut(['remote', 'user'], 'pause').then(() => order.push('cut'))
+    const cut = capture.cut(['remote', 'user'], 'pause').then((was) => order.push(`cut ${was}`))
     for (let i = 0; i < 11; i++) onNative({ token, pcm: new Float32Array(320).buffer })
     expect(finals()).toHaveLength(0)
     onNative({ token, pcm: new Float32Array(320).buffer })
     await cut
-    expect(order).toEqual(['audio', 'cut'])
+    expect(order).toEqual(['audio', 'cut true'])
     expect(finals()).toHaveLength(1)
     expect(finals()[0][0]).toMatchObject({ source: 'remote', sessionId: 'session' })
     for (let i = 0; i < 40; i++) onNative({ token, pcm: new Float32Array(320).fill(0.1).buffer })
     const stopped = capture.cut(['remote'], 'pause')
     await capture.stop()
-    await stopped
+    expect(await stopped).toBe(false)
     expect(finals()).toHaveLength(2)
     await capture.cut(['remote'], 'now')
     expect(finals()).toHaveLength(2)
