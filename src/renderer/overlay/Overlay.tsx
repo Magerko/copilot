@@ -4,7 +4,7 @@ import { api, km } from '../lib/api'
 import { useSettingsFeed, useSnapshot } from '../lib/hooks'
 import { setLang, t, tk } from '@shared/i18n'
 import { pretty } from '../lib/keys'
-import { Markdown } from '../lib/md'
+import { bulletLines, Markdown, MarkdownInline } from '../lib/md'
 
 const COMPACT_MIN = 120
 const COMPACT_MAX = 440
@@ -91,11 +91,24 @@ export function Overlay() {
   const q = snap.activeQuestion
   const live = snap.partial.remote || snap.partial.user
   const errorAns = [a.say, a.points, a.deep, a.screen].find((x) => x?.status === 'error' || x?.status === 'blocked')
-  const points = (a.points?.text ?? '')
-    .split('\n')
-    .map((l) => l.replace(/^\s*[•\-*]\s*/, '').trim())
-    .filter(Boolean)
-    .slice(0, expanded ? 5 : 3)
+  const bullets = bulletLines(a.points?.text ?? '')
+  const points = bullets.slice(0, expanded ? 5 : 3)
+
+  // While an answer is on screen a new question waits below it instead of replacing it.
+  const next = q ? snap.candidates.findLast((c) => c.held) : snap.candidates.at(-1)
+  const candidate = next && (
+    <div className="ov-cand">
+      <span className="faint">{next.held ? t('Новый вопрос') : t('Возможный вопрос')}:</span> {next.text}
+      <span className="row" style={{ marginTop: 6 }}>
+        <button className="ov-link" onClick={() => void api.session.confirm(next.questionId)}>
+          {next.held ? t('Ответить') : t('Это вопрос')} {next.held && settings.shortcuts.answerNow && <kbd>{pretty(settings.shortcuts.answerNow)}</kbd>}
+        </button>
+        <button className="ov-link faint" onClick={() => void api.session.dismiss(next.questionId)}>
+          {t('Нет')}
+        </button>
+      </span>
+    </div>
+  )
 
   const toggleExpand = async () => {
     await api.overlay.expand(!expanded)
@@ -105,8 +118,8 @@ export function Overlay() {
   return (
     <div className={`ov ${expanded ? 'expanded' : ''}`}>
       <header className="ov-head">
-        <span className={`dot ${snap.listening ? (snap.state === 'generating' ? 'busy' : 'ok') : snap.sessionId ? 'warn' : ''}`} />
-        <span className="ov-state">{t(STATE_LABEL[snap.state] ?? (q ? tk('Вопрос') : tk('Слушаю…')))}</span>
+        <span className={`dot ${snap.listening ? (snap.state === 'generating' || snap.answerPending ? 'busy' : 'ok') : snap.sessionId ? 'warn' : ''}`} />
+        <span className="ov-state">{snap.answerPending ? t('Дослушиваю вопрос…') : t(STATE_LABEL[snap.state] ?? (q ? tk('Вопрос') : tk('Слушаю…')))}</span>
         {snap.status.protection.state === 'ok' && (
           <span className="ov-shield" title={snap.status.protection.label}>
             ◈
@@ -153,19 +166,7 @@ export function Overlay() {
             </div>
           )}
 
-          {snap.candidates.length > 0 && !q && (
-            <div className="ov-cand">
-              <span className="faint">{t('Возможный вопрос')}:</span> {snap.candidates[snap.candidates.length - 1].text}
-              <span className="row" style={{ marginTop: 6 }}>
-                <button className="ov-link" onClick={() => void api.session.confirm(snap.candidates[snap.candidates.length - 1].questionId)}>
-                  {t('Это вопрос')}
-                </button>
-                <button className="ov-link faint" onClick={() => void api.session.dismiss(snap.candidates[snap.candidates.length - 1].questionId)}>
-                  {t('Нет')}
-                </button>
-              </span>
-            </div>
-          )}
+          {!q && candidate}
 
           {tab === 'answer' || !expanded ? (
             <>
@@ -179,7 +180,11 @@ export function Overlay() {
               {!q && live && <div className="ov-q faint">{live}</div>}
               {say?.text ? (
                 <div className="ov-say">
-                  {say.kind === 'screen' ? <Markdown text={say.text} /> : say.text}
+                  {say.kind === 'screen' ? (
+                    <Markdown text={say.text} streaming={say.status === 'streaming'} />
+                  ) : (
+                    <MarkdownInline text={say.text} streaming={say.status === 'streaming'} />
+                  )}
                   {say.status === 'streaming' && <span className="caret" />}
                 </div>
               ) : q && (a.say?.status === 'streaming' || snap.state === 'generating') ? (
@@ -188,13 +193,15 @@ export function Overlay() {
               {points.length > 0 && (
                 <ul className="ov-points">
                   {points.map((p, i) => (
-                    <li key={i}>{p}</li>
+                    <li key={i}>
+                      <MarkdownInline text={p} streaming={a.points?.status === 'streaming' && i === bullets.length - 1} />
+                    </li>
                   ))}
                 </ul>
               )}
               {expanded && deep?.text && (
                 <section className="ov-deep">
-                  <Markdown text={deep.text} />
+                  <Markdown text={deep.text} streaming={deep.status === 'streaming'} />
                 </section>
               )}
               {expanded && q && !deep && (
@@ -209,6 +216,7 @@ export function Overlay() {
                 </div>
               )}
               {snap.notice && <div className="ov-note">{snap.notice}</div>}
+              {q && candidate}
               {!q && !live && !snap.candidates.length && snap.sessionId && (
                 <div className="faint ov-hint">
                   {t('Жду вопрос.')} <kbd>{pretty(settings.shortcuts.answerNow)}</kbd> {t('— ответить сразу.')}

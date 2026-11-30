@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { Utterance, VadConfig } from '../src/renderer/lib/audio'
 
 // audio.ts reads the preload bridge at import time; the VAD itself is plain math.
@@ -68,6 +68,169 @@ describe('VAD partials use a sliding window', () => {
     // preroll + speech + the part of the hangover that is kept
     expect(finals[0].u.pcm.length).toBeGreaterThan(900 * FRAME)
     expect(finals[0].u.clipped).toBeUndefined()
+  })
+})
+
+describe('cutting a phrase for answer-now', () => {
+  function live(cut: (vad: InstanceType<typeof mod.Vad>, spoken: number) => void) {
+    const finals: Utterance[] = []
+    const vad = new mod.Vad(
+      () => {},
+      (u) => finals.push(u)
+    )
+    let f = 0
+    for (let i = 0; i < 50; i++) vad.push(silence(), f++ * 20)
+    for (let i = 0; i < 200; i++) {
+      vad.push(speech(i), f++ * 20)
+      cut(vad, i + 1)
+    }
+    for (let i = 0; i < 60; i++) vad.push(silence(), f++ * 20)
+    return finals
+  }
+
+  afterEach(() => void vi.useRealTimers())
+
+  /** Speech, a pause and silence frame by frame, with the state of one cut. */
+  function phrase() {
+    vi.useFakeTimers()
+    const finals: Utterance[] = []
+    const vad = new mod.Vad(
+      () => {},
+      (u) => finals.push(u)
+    )
+    let f = 0
+    const feed = (n: number, make: (i: number) => Float32Array) => {
+      for (let i = 0; i < n; i++) vad.push(make(f), f++ * 20)
+    }
+    const cut = (when: 'pause' | 'now' | 'never') => {
+      const c = { done: false }
+      void vad.cut(when).then(() => (c.done = true))
+      return c
+    }
+    feed(50, silence)
+    return { vad, finals, talk: (n: number) => feed(n, speech), hush: (n: number) => feed(n, silence), cut }
+  }
+  const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms)
+
+  it('waits for a 240 ms pause, not for the end of the phrase', async () => {
+    const { finals, talk, hush, cut } = phrase()
+    talk(50)
+    const c = cut('pause')
+    talk(20)
+    hush(mod.CUT_PAUSE_FRAMES - 1)
+    talk(10)
+    hush(mod.CUT_PAUSE_FRAMES - 1)
+    await tick()
+    expect(finals).toHaveLength(0)
+    expect(c.done).toBe(false)
+    hush(1)
+    await tick()
+    expect(finals).toHaveLength(1)
+    expect(c.done).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
+    // Only this phrase: the next one ends by itself again.
+    talk(50)
+    hush(mod.CUT_PAUSE_FRAMES + 5)
+    expect(finals).toHaveLength(1)
+  })
+
+  it('cuts speech without pauses after the limit, even if the frames stop', async () => {
+    const { finals, talk, cut } = phrase()
+    talk(50)
+    const c = cut('pause')
+    await tick(mod.CUT_LIMIT_MS - 1)
+    expect(finals).toHaveLength(0)
+    await tick(1)
+    expect(finals).toHaveLength(1)
+    expect(c.done).toBe(true)
+  })
+
+  it('is immediate without speech and in a pause', async () => {
+    const { finals, talk, hush, cut } = phrase()
+    const quiet = cut('pause')
+    await tick()
+    expect(quiet.done).toBe(true)
+    talk(50)
+    hush(mod.CUT_PAUSE_FRAMES)
+    const c = cut('pause')
+    await tick()
+    expect(c.done).toBe(true)
+    expect(finals).toHaveLength(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a phrase that has only just begun is waited for too', async () => {
+    const { finals, talk, hush, cut } = phrase()
+    talk(8)
+    const c = cut('pause')
+    talk(60)
+    hush(mod.CUT_PAUSE_FRAMES)
+    await tick()
+    expect(c.done).toBe(true)
+    expect(finals).toHaveLength(1)
+  })
+
+  it('a noise too short to be a phrase ends the wait at its pause', async () => {
+    const { finals, talk, hush, cut } = phrase()
+    talk(5)
+    const c = cut('pause')
+    hush(mod.CUT_PAUSE_FRAMES)
+    await tick()
+    expect(c.done).toBe(true)
+    expect(finals).toHaveLength(0)
+  })
+
+  it('a phrase that ends by itself ends the wait', async () => {
+    const { vad, finals, talk, cut } = phrase()
+    talk(50)
+    const c = cut('pause')
+    vad.flush()
+    await tick()
+    expect(c.done).toBe(true)
+    expect(finals).toHaveLength(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a second cut «now» ends the wait, «never» lets the phrase go on', async () => {
+    const a = phrase()
+    a.talk(50)
+    const first = a.cut('pause')
+    const now = a.cut('now')
+    await tick()
+    expect([first.done, now.done, a.finals.length]).toEqual([true, true, 1])
+
+    const b = phrase()
+    b.talk(50)
+    const c = b.cut('pause')
+    b.cut('never')
+    await tick(mod.CUT_LIMIT_MS)
+    b.hush(mod.CUT_PAUSE_FRAMES + 5)
+    expect(c.done).toBe(true)
+    expect(b.finals).toHaveLength(0)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('emits what has been said and goes on with the rest, losing nothing', () => {
+    const whole = live(() => {})
+    const finals = live((vad, spoken) => spoken === 100 && vad.cut('now'))
+    expect(finals).toHaveLength(2)
+    expect(finals[0].id).not.toBe(finals[1].id)
+    expect(finals[0].pcm.length + finals[1].pcm.length).toBe(whole[0].pcm.length)
+    const end = finals[0].startAt + finals[0].pcm.length / 16
+    expect(Math.abs(finals[1].startAt - end)).toBeLessThan(100)
+  })
+
+  it('leaves a phrase that has only just begun alone', () => {
+    const finals = live((vad, spoken) => spoken === 8 && vad.cut('now'))
+    expect(finals).toHaveLength(1)
+    expect(finals[0].pcm.length).toBe(live(() => {})[0].pcm.length)
+  })
+
+  it('a repeated cut does nothing more', () => {
+    const finals = live((vad, spoken) => {
+      if (spoken === 100) for (let i = 0; i < 3; i++) void vad.cut('now')
+    })
+    expect(finals).toHaveLength(2)
   })
 })
 

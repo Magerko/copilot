@@ -23,7 +23,8 @@ import { appError, ProviderError, toAppError } from '../providers/errors'
 import { runStream } from '../providers/runner'
 import type { Db } from '../storage/db'
 import { AnswerBoard } from './board'
-import { DEFAULT_COORDINATOR, QuestionCoordinator, type Decision } from './coordinator'
+import { DEFAULT_COORDINATOR, QuestionCoordinator, type Decision, type Joins } from './coordinator'
+import type { SpeechWait } from './settle'
 
 export interface ResolvedTarget {
   cfg: ProviderConfig
@@ -44,6 +45,8 @@ export interface SessionDeps {
   emit(): void
   log(kind: string, data: unknown): void
   outcome?(providerId: string, model: string, ok: boolean): void
+  /** Lets the phrase being spoken right now reach a pause and be transcribed; the wait is bounded. */
+  settleSpeech?(sources: Source[]): SpeechWait
 }
 
 interface Inflight {
@@ -54,6 +57,13 @@ interface Inflight {
   /** I free the budget slot now: abort() settles asynchronously, and a replacement request starts in the same tick. */
   release: () => void
 }
+
+// Long enough to read a short answer out loud; a new question heard sooner waits for the answer key.
+const READ_HOLD_MS = 20_000
+// With auto-answer each phrase that joins a question starts its answer over; after a few the rest waits for that answer.
+const MAX_REVISIONS = 4
+// A phrase lasts 20 s at most; past this its final has been lost.
+const PHRASE_LIMIT_MS = 35_000
 
 const CLOUD_DENIED = tk('Отправка в облако не разрешена — включите её в «Приватность» или выберите локальную модель')
 
@@ -87,6 +97,7 @@ export function emptySnapshot(): AppSnapshot {
     cost: { usd: 0, unknownPriced: 0, requests: 0 },
     budgetBlocked: null,
     levels: { user: 0, remote: 0 },
+    answerPending: false,
     notice: null
   }
 }
@@ -101,6 +112,16 @@ export class SessionManager {
   private startedAt = 0
   private persist = true
   private answerUserSource = false
+  /** The answer-now press that is waiting for its phrase; a later action of the user replaces it. */
+  private press: SpeechWait | null = null
+  private requestedId: string | null = null
+  private answeredAt = 0
+  private pausedAt = 0
+  private said: string | null = null
+  private auto = false
+  private heldTimer: ReturnType<typeof setTimeout> | undefined
+  /** Phrases being spoken now, known from their partials. */
+  private phrases: Partial<Record<Source, { id: string; startMs: number; text: string }>> = {}
 
   constructor(private d: SessionDeps) {}
 
@@ -119,6 +140,7 @@ export class SessionManager {
     this.persist = s.history && s.consent.history
     this.startedAt = this.d.now()
     this.answerUserSource = opts.mode === 'practice'
+    this.phrases = {}
     this.coord = new QuestionCoordinator(id, { ...DEFAULT_COORDINATOR, answerUserSource: this.answerUserSource }, this.d.newId)
     this.board.setActive(null)
     this.finals = []
@@ -163,6 +185,7 @@ export class SessionManager {
 
   stop(): void {
     if (!this.snap.sessionId) return
+    this.cancelPress()
     this.cancelAll()
     if (this.persist) this.d.db.endSession(this.snap.sessionId)
     Object.assign(this.snap, { sessionId: null, state: 'stopped', listening: false, partial: {}, candidates: [] })
@@ -172,22 +195,38 @@ export class SessionManager {
     this.snap.levels = { user: 0, remote: 0 }
     this.coord = null
     this.startedAt = 0
+    this.syncHeld()
     this.d.emit()
   }
 
   pause(): void {
     if (!this.active) return
+    this.cancelPress()
+    if (this.snap.listening) this.pausedAt = this.d.now()
     this.snap.listening = false
     this.snap.state = 'paused'
     this.snap.partial = {}
+    this.phrases = {}
+    this.syncHeld()
     this.d.emit()
   }
 
   resume(): void {
     if (!this.active) return
+    // The reading time stands still on pause, so a waiting question does not jump in the moment the user is back.
+    if (!this.snap.listening) this.answeredAt += this.d.now() - Math.max(this.pausedAt, this.answeredAt)
     this.snap.listening = true
     this.snap.state = this.snap.activeQuestion ? 'answer_ready' : 'listening'
+    this.syncHeld()
     this.d.emit()
+  }
+
+  settingsChanged(): void {
+    const { autoAnswer } = this.d.settings()
+    // What was held until the key was pressed gets its reading time from here, not from an answer given long ago.
+    if (autoAnswer && !this.auto) this.answeredAt = this.d.now()
+    this.auto = autoAnswer
+    this.syncHeld()
   }
 
   /** Emergency stop: I end every stream and request now. */
@@ -227,12 +266,18 @@ export class SessionManager {
       // In a call my own speech is not answered, so I don't surface its partial as the overlay's live question.
       if (seg.source === 'user' && !this.answerUserSource) return
       this.snap.partial = { ...this.snap.partial, [seg.source]: seg.text }
+      // A clipped partial starts later than its phrase.
+      const known = this.phrases[seg.source]
+      this.phrases[seg.source] = { id: seg.segmentId, startMs: known?.id === seg.segmentId ? known.startMs : seg.startMs, text: seg.text }
+      this.syncHeld()
       if (this.snap.state === 'listening' || this.snap.state === 'answer_ready') this.snap.state = 'partial_transcript'
       this.d.emit()
       return
     }
     this.snap.partial = { ...this.snap.partial, [seg.source]: undefined }
+    delete this.phrases[seg.source]
     if (!seg.text.trim()) {
+      this.syncHeld()
       this.d.emit()
       return
     }
@@ -241,7 +286,42 @@ export class SessionManager {
     while (this.finals.length && this.finals[0].endMs < cutoff) this.finals.shift()
     this.snap.segments = this.finals.slice(-40)
     if (this.persist) this.d.db.addSegment(seg)
-    this.handle(this.coord.onUtterance({ source: seg.source, text: seg.text, startMs: seg.startMs, endMs: seg.endMs }), 'auto')
+    this.handle(this.coord.onUtterance({ source: seg.source, text: seg.text, startMs: seg.startMs, endMs: seg.endMs }, this.reading(), this.joins()), 'auto')
+  }
+
+  /** Without auto-answer only the user switches questions; with it, a fresh answer gets time to be read first. */
+  private reading(): boolean {
+    const shown = this.board.answers.say ?? this.board.answers.screen
+    if (!this.d.settings().autoAnswer) return !!shown && (!!shown.text || shown.status === 'streaming')
+    return !!shown?.text && shown.status === 'done' && this.d.now() - this.answeredAt < READ_HOLD_MS
+  }
+
+  /** An answer the user has asked for is not started over by every phrase that follows, and one that failed by none at all. */
+  private joins(): Joins {
+    const shown = this.board.answers.say ?? this.board.answers.screen
+    if (!shown) return 'any'
+    if (shown.status === 'error' || shown.status === 'blocked') return 'none'
+    return this.d.settings().autoAnswer && (this.coord?.active?.revision ?? 0) < MAX_REVISIONS ? 'any' : 'tail'
+  }
+
+  /** I set the timer anew after anything that may change whether, when and which waiting question gets answered by itself. */
+  private syncHeld(): void {
+    clearTimeout(this.heldTimer)
+    const waiting = this.coord?.waiting
+    if (!waiting || !this.snap.listening || this.press || !this.d.settings().autoAnswer) return
+    const shown = this.board.answers.say ?? this.board.answers.screen
+    if (shown?.status === 'streaming' || [...this.inflight.values()].some((f) => f.kind !== 'points')) return
+    const now = this.d.now()
+    let at = shown ? this.answeredAt + READ_HOLD_MS : now
+    for (const [source, p] of Object.entries(this.phrases) as [Source, { startMs: number; text: string }][]) {
+      if (this.coord!.mayContinueWaiting(source, p.startMs, p.text)) at = Math.max(at, this.startedAt + p.startMs + PHRASE_LIMIT_MS)
+    }
+    this.heldTimer = setTimeout(() => this.answerWaiting(), Math.max(0, at - now))
+  }
+
+  private answerWaiting(): void {
+    const waiting = this.coord?.waiting
+    if (waiting && this.d.settings().autoAnswer) this.handle(this.coord!.confirmCandidate(waiting.questionId, 'auto'), 'auto')
   }
 
   answerNow(kind: AnswerKind = 'say', trigger: 'manual' | 'hotkey' = 'manual'): void {
@@ -250,15 +330,67 @@ export class SessionManager {
       this.generate(this.coord.active, ['deep'])
       return
     }
-    this.handle(this.coord.manual(trigger), 'manual')
+    // While paused nothing is captured, so there is no phrase to wait for.
+    if (!this.d.settleSpeech || !this.snap.listening) {
+      this.answerHeard(trigger)
+      return
+    }
+    if (this.press) {
+      this.press.hurry()
+      return
+    }
+    const before = this.activeKey()
+    // The transcript on screen is ahead of the coordinator, which only gets finished phrases.
+    const press = this.d.settleSpeech(this.answerUserSource ? ['remote', 'user'] : ['remote'])
+    this.setPress(press)
+    const proceed = () => {
+      if (this.press !== press) return
+      this.setPress(null)
+      this.answerHeard(trigger, before)
+    }
+    press.done.then(proceed, proceed)
+  }
+
+  private setPress(press: SpeechWait | null): void {
+    this.press = press
+    this.snap.answerPending = press !== null
+    this.syncHeld()
+    this.d.emit()
+  }
+
+  /** A later action of the user replaces the press that still waits. */
+  private cancelPress(): void {
+    if (!this.press) return
+    this.press.cancel()
+    this.setPress(null)
+  }
+
+  private answerHeard(trigger: 'manual' | 'hotkey', before = this.activeKey()): void {
+    if (!this.coord) return
+    const dec = this.coord.manual(trigger)
+    this.coord.phraseCut()
+    const say = this.board.answers.say?.status
+    // Auto-answer may have taken the very phrase this press waited for.
+    if (dec.type === 'reanswer' && before !== this.activeKey() && (say === 'streaming' || say === 'done')) {
+      this.requestedId = dec.question.questionId
+      return
+    }
+    this.handle(dec, 'manual')
+  }
+
+  private activeKey(): string | null {
+    const a = this.coord?.active
+    return a ? `${a.questionId}#${a.revision}` : null
   }
 
   askTyped(text: string): void {
+    this.cancelPress()
     if (!this.coord) this.start({ mode: 'practice' })
     this.handle(this.coord!.manual('typed', text), 'manual')
   }
 
   confirmCandidate(id: string): void {
+    this.cancelPress()
     if (this.coord) this.handle(this.coord.confirmCandidate(id), 'manual')
   }
 
@@ -269,11 +401,13 @@ export class SessionManager {
   }
 
   editQuestion(text: string): void {
+    this.cancelPress()
     if (this.coord) this.handle(this.coord.edit(text), 'manual')
   }
 
   nextQuestion(): void {
     if (!this.coord) return
+    this.cancelPress()
     this.cancelAll()
     this.coord.clear()
     this.board.setActive(null)
@@ -289,6 +423,7 @@ export class SessionManager {
   }
 
   async screen(image: ChatImage | null, ocrText: string | null, task: ScreenTask, withCode: boolean, codeLang: string): Promise<void> {
+    this.cancelPress()
     if (!this.coord) this.start({ mode: 'practice' })
     const labels: Record<ScreenTask, string> = { explain: t('Объясни условие'), approach: t('Предложи подход'), review: t('Разбери код') }
     const decision = this.coord!.manual('manual', t('[Экран] {v}', { v: labels[task] }))
@@ -304,25 +439,31 @@ export class SessionManager {
       case 'new':
       case 'revise': {
         this.applyQuestion(dec.question)
-        const auto = via === 'manual' || s.autoAnswer
+        if (via === 'manual') this.requestedId = dec.question.questionId
+        // A question the user asked to answer is answered once more when the tail of its phrase arrives, even with auto-answer off.
+        const tail = dec.type === 'revise' && !!dec.tail && dec.question.questionId === this.requestedId
+        if (tail) this.requestedId = null
+        const auto = via === 'manual' || s.autoAnswer || tail
         if (auto) this.generate(dec.question, ['say', 'points'])
         else this.snap.state = 'question_confirmed'
         break
       }
       case 'reanswer':
+        this.requestedId = dec.question.questionId
         this.generate(dec.question, ['say', 'points'])
         break
       case 'expand':
         this.generate(dec.question, ['deep'])
         break
       case 'candidate':
-        this.snap.state = 'question_candidate'
+        if (!dec.candidate.held) this.snap.state = 'question_candidate'
+        else if (this.snap.state === 'partial_transcript') this.snap.state = 'answer_ready'
         break
       case 'duplicate':
         this.d.log('duplicate_suppressed', { of: dec.of })
         break
       case 'ignore':
-        if (via === 'manual') this.snap.notice = dec.reason === 'nothing_to_answer' ? t('Пока нечего отвечать — вопрос не распознан') : null
+        if (via === 'manual') this.ownNotice(dec.reason === 'nothing_to_answer' ? t('Пока нечего отвечать — вопрос не распознан') : null)
         if (this.snap.state === 'partial_transcript') this.snap.state = this.snap.activeQuestion ? 'answer_ready' : 'listening'
         break
     }
@@ -330,14 +471,16 @@ export class SessionManager {
     this.d.emit()
   }
 
+  /** A notice of somebody else's is neither replaced nor cleared: mine goes before it and leaves alone. */
+  private ownNotice(text: string | null): void {
+    const cur = this.snap.notice
+    const others = this.said && cur?.startsWith(this.said) ? cur.slice(this.said.length).trimStart() : cur
+    this.said = text
+    this.snap.notice = [text, others].filter(Boolean).join(' ') || null
+  }
+
   private applyQuestion(q: QuestionEvent): void {
-    for (const [id, f] of this.inflight) {
-      if (f.questionId !== q.questionId || f.revision !== q.revision) {
-        f.ctrl.abort()
-        f.release()
-        this.inflight.delete(id)
-      }
-    }
+    this.drop((f) => f.questionId !== q.questionId || f.revision !== q.revision)
     this.board.setActive(q.questionId, q.revision)
     if (q.supersedes) this.snap.state = 'superseded'
     if (this.persist) this.d.db.upsertQuestion(q)
@@ -354,6 +497,7 @@ export class SessionManager {
       .reverse()
       .map((q) => ({ questionId: q.questionId, text: q.text }))
     this.snap.answers = this.board.answers
+    this.syncHeld()
   }
 
   private syncCost(): void {
@@ -361,11 +505,16 @@ export class SessionManager {
   }
 
   private cancelAll(): void {
-    for (const f of this.inflight.values()) {
+    this.drop(() => true)
+  }
+
+  private drop(which: (f: Inflight) => boolean): void {
+    for (const [id, f] of this.inflight) {
+      if (!which(f)) continue
       f.ctrl.abort()
       f.release()
+      this.inflight.delete(id)
     }
-    this.inflight.clear()
   }
 
   /** Say-it first; I start points once say has its first token, so the long answer never delays the short one. */
@@ -375,6 +524,10 @@ export class SessionManager {
     screen?: { image: ChatImage | null; ocrText: string | null; task: ScreenTask; withCode: boolean; codeLang: string }
   ): void {
     const [first, ...rest] = kinds
+    // Pressed again while it is being written: a second request would only take the slot and the text from the first.
+    if (this.board.answers[first]?.status === 'streaming') return
+    // What is left of the previous answer must not take a slot from the new one.
+    this.drop((f) => kinds.includes(f.kind))
     this.snap.state = 'generating'
     void this.request(q, first, screen, () => {
       for (const k of rest) void this.request(q, k)
@@ -492,6 +645,7 @@ export class SessionManager {
       }
       this.d.budget.begin()
       this.inflight.set(answerId, { ctrl, questionId: q.questionId, revision: q.revision, kind, release: () => void release(null) })
+      this.syncHeld()
       let text = ''
       let ev: AnswerEvent = { ...base, provider: target.cfg.id, model: target.model }
       publish(ev)
@@ -549,6 +703,7 @@ export class SessionManager {
         return
       } finally {
         this.inflight.delete(answerId)
+        this.syncHeld()
         this.syncCost()
       }
     }
@@ -556,6 +711,8 @@ export class SessionManager {
 
   private finish(ev: AnswerEvent, publish: (ev: AnswerEvent) => void): void {
     publish(ev)
+    // A failure takes the reading time as well: without it a waiting question would go to a broken provider at once.
+    if (ev.kind !== 'points' && this.board.isActive(ev.questionId, ev.revision)) this.answeredAt = this.d.now()
     if (this.persist && ev.status !== 'stale') this.d.db.upsertAnswer(ev)
     this.inflight.delete(ev.answerId)
     if (this.board.isActive(ev.questionId, ev.revision) && ![...this.inflight.values()].some((f) => f.questionId === ev.questionId)) {

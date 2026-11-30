@@ -170,6 +170,22 @@ describe('retrieval + prompt', () => {
     expect(p.messages[1].content).toContain('no CV facts relevant')
   })
 
+  it('tells the model the type of the interview, QA included', () => {
+    const system = (preset: Profile['preset']) =>
+      buildPrompt({
+        question: 'Как вы описываете дефект?',
+        kind: 'say',
+        profile: { ...profile, preset },
+        answerLang: 'auto',
+        transcript: [],
+        earlierQuestions: [],
+        knowledge: []
+      })
+    expect(system('qa').messages[0].content).toMatch(/QA engineering interview: .*bug reports.*flaky tests/)
+    expect(system('qa').preset).toContain('/qa/say')
+    expect(system('backend').messages[0].content).not.toContain('QA engineering')
+  })
+
   it('stays within budgets on a long session and keeps only recent transcript', () => {
     const transcript = Array.from({ length: 2000 }, (_, i) => ({
       sessionId: 's',

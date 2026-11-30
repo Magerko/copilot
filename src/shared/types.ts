@@ -169,7 +169,7 @@ export interface ModelPrice {
   outputPerMTok: number
 }
 
-export type ProfilePreset = 'hr' | 'backend' | 'frontend' | 'devops' | 'system_design' | 'coding' | 'meeting'
+export type ProfilePreset = 'hr' | 'backend' | 'frontend' | 'devops' | 'qa' | 'system_design' | 'coding' | 'meeting'
 export type AnswerStyle = 'short' | 'natural' | 'academic' | 'english_b2'
 
 export interface Profile {
@@ -270,7 +270,12 @@ export interface Candidate {
   text: string
   kind: UtteranceKind
   reason: string
+  /** A clear question that waits because the user is reading an answer. */
+  held?: boolean
 }
+
+/** When answer-now ends the phrase being spoken: at its next short pause, at once, or not any more. */
+export type CutWhen = 'pause' | 'now' | 'never'
 
 export interface SessionCost {
   usd: number | null
@@ -292,6 +297,8 @@ export interface AppSnapshot {
   cost: SessionCost
   budgetBlocked: string | null
   levels: Record<Source, number>
+  /** Answer-now was pressed and waits for the phrase being spoken. */
+  answerPending: boolean
   notice: string | null
 }
 

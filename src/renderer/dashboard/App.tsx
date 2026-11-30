@@ -59,6 +59,7 @@ export function App() {
           })
           setPage('live')
         } else if (m.action === 'stop') void capture.current.stop()
+        else if (m.action === 'cut') void capture.current.cut(m.sources, m.when).then(() => km.sendAudioCut(m.id))
         else if (m.action === 'pause') void capture.current.pause()
         else void capture.current.resume()
       }),

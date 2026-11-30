@@ -79,6 +79,8 @@ export class AsrManager {
   private idleTimer: ReturnType<typeof setTimeout> | undefined
   private queue: AsrJob[] = []
   private busy = false
+  private current: AsrJob | null = null
+  private settlers: { left: Set<AsrJob>; resolve: () => void }[] = []
   private warmup: { sc: WhisperSidecar; done: Promise<void> } | null = null
   private dropped = 0
   private restarts = 0
@@ -111,7 +113,7 @@ export class AsrManager {
   }
 
   resetSession(): void {
-    this.queue = []
+    this.clearQueue()
     this.dropped = 0
   }
 
@@ -232,7 +234,7 @@ export class AsrManager {
     this.sidecar = null
     // a start still in flight sees it was superseded and stops its server; the next ensure() starts afresh
     this.starting = null
-    this.queue = []
+    this.clearQueue()
     this.refreshStatus()
   }
 
@@ -258,6 +260,27 @@ export class AsrManager {
     this.queue.sort((a, b) => Number(b.final) - Number(a.final))
     this.trimBacklog()
     void this.pump()
+  }
+
+  /** Resolves once every final received so far from these sources has been emitted or dropped; partials and later finals don't hold it up. */
+  settled(sources: Source[]): Promise<void> {
+    const left = new Set([this.current, ...this.queue].filter((j): j is AsrJob => !!j?.final && sources.includes(j.source)))
+    if (!left.size) return Promise.resolve()
+    return new Promise((resolve) => this.settlers.push({ left, resolve }))
+  }
+
+  private release(jobs: AsrJob[]): void {
+    this.settlers = this.settlers.filter(({ left, resolve }) => {
+      for (const j of jobs) left.delete(j)
+      if (!left.size) resolve()
+      return left.size > 0
+    })
+  }
+
+  private clearQueue(): void {
+    const jobs = this.queue
+    this.queue = []
+    this.release(jobs)
   }
 
   private trimBacklog(): void {
@@ -329,6 +352,7 @@ export class AsrManager {
     try {
       while (this.queue.length) {
         const job = this.queue.shift()!
+        this.current = job
         if (!(await this.ensure())) {
           if (job.final) this.emit(job, '', null)
           continue
@@ -369,6 +393,8 @@ export class AsrManager {
         }
       }
     } finally {
+      if (this.current) this.release([this.current])
+      this.current = null
       this.busy = false
       if (this.sidecar) this.touch()
     }
@@ -385,5 +411,6 @@ export class AsrManager {
       isFinal: job.final,
       lang
     })
+    if (job.final) this.release([job])
   }
 }

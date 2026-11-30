@@ -91,6 +91,271 @@ describe('QuestionCoordinator', () => {
     expect(m.type).toBe('new')
   })
 
+  it('answer-now takes the latest phrase, not an older candidate', () => {
+    const c = coord()
+    c.onUtterance({ source: 'remote', text: 'чем занимались', startMs: 0, endMs: 1000 })
+    expect(c.candidates).toHaveLength(1)
+    c.onUtterance({ source: 'remote', text: 'Мы сейчас используем микросервисную архитектуру в компании', startMs: 30_000, endMs: 32_000 })
+    const m = c.manual('hotkey')
+    expect(m.type === 'new' && m.question.text).toBe('Мы сейчас используем микросервисную архитектуру в компании')
+  })
+
+  it('answer-now re-answers the active question instead of reviving what was said before it', () => {
+    const c = coord()
+    c.onUtterance({ source: 'remote', text: 'чем занимались', startMs: 0, endMs: 1000 })
+    c.onUtterance({ source: 'remote', text: 'Мы сейчас используем микросервисную архитектуру в компании', startMs: 2000, endMs: 4000 })
+    c.onUtterance({ source: 'remote', text: 'Как работает сборщик мусора в Java?', startMs: 30_000, endMs: 32_000 })
+    const m = c.manual('hotkey')
+    expect(m.type === 'reanswer' && m.question.text).toBe('Как работает сборщик мусора в Java?')
+  })
+
+  it('answer-now picks up a statement in practice mode, but never my own speech in a call', () => {
+    const said = { source: 'user' as const, text: 'Мы сейчас используем микросервисную архитектуру в компании', startMs: 0, endMs: 2000 }
+    const c = coord(true)
+    c.onUtterance(said)
+    const m = c.manual('hotkey')
+    expect(m.type === 'new' && m.question.source).toBe('user')
+    const call = coord()
+    call.onUtterance(said)
+    expect(call.manual('hotkey').type).toBe('ignore')
+  })
+
+  it('the tail of a phrase cut by answer-now joins the question despite clock jitter and a short text', () => {
+    for (const tail of ['Как он работает в Java?', 'в Java']) {
+      const c = coord()
+      c.onUtterance({ source: 'remote', text: 'Как работает сборщик мусора?', startMs: 0, endMs: 2000 })
+      c.manual('hotkey')
+      c.phraseCut()
+      const d = c.onUtterance({ source: 'remote', text: tail, startMs: 1900, endMs: 3000 })
+      expect(d.type === 'revise' && d.question.text).toBe(`Как работает сборщик мусора? ${tail}`)
+      // Only the piece right behind the cut is its tail.
+      expect(c.onUtterance({ source: 'remote', text: 'угу да', startMs: 3100, endMs: 3400 }).type).not.toBe('revise')
+    }
+  })
+
+  it('the tail of a question whose answer failed waits for the key with it, however short', () => {
+    const c = coord()
+    c.onUtterance({ source: 'remote', text: 'Как работает сборщик мусора?', startMs: 0, endMs: 2000 })
+    c.manual('hotkey')
+    c.phraseCut()
+    expect(c.onUtterance({ source: 'remote', text: 'в Java', startMs: 1900, endMs: 3000 }, false, 'none').type).toBe('candidate')
+    const m = c.manual('hotkey')
+    expect(m.type === 'new' && m.question.text).toBe('Как работает сборщик мусора? в Java')
+  })
+
+  it('without a press overlapping timestamps and short texts are not merged', () => {
+    for (const text of ['Как он работает в Java?', 'в Java']) {
+      const c = coord()
+      c.onUtterance({ source: 'remote', text: 'Как работает сборщик мусора?', startMs: 0, endMs: 2000 })
+      expect(c.onUtterance({ source: 'remote', text, startMs: 1900, endMs: 3000 }).type).not.toBe('revise')
+    }
+  })
+
+  describe('while an answer is being read', () => {
+    const GC = 'Как работает сборщик мусора в Java?'
+    const THREADS = 'Чем отличается процесс от потока?'
+    const STATEMENT = 'Мы сейчас используем микросервисную архитектуру в компании'
+    const say = (text: string, startMs: number, endMs: number) => ({ source: 'remote' as const, text, startMs, endMs })
+
+    function answered() {
+      const c = coord()
+      const d = c.onUtterance(say(GC, 0, 2000))
+      if (d.type !== 'new') throw new Error(d.type)
+      c.markAnswered(d.question.questionId, 1)
+      return c
+    }
+
+    it('speech after an answered question never rewrites it', () => {
+      const c = answered()
+      const d = c.onUtterance(say('А почему именно так?', 8000, 9000), true)
+      expect(d.type === 'candidate' && d.candidate).toMatchObject({ text: `${GC} → А почему именно так?`, held: true })
+      expect(c.active).toMatchObject({ text: GC, revision: 1 })
+    })
+
+    it('its second half waits together with the first, and the answer stays', () => {
+      for (const half of ['и про поколения объектов в куче', 'или нет?']) {
+        const c = answered()
+        const d = c.onUtterance(say(half, 5400, 7000), true)
+        expect(d.type === 'candidate' && d.candidate).toMatchObject({ text: `${GC} ${half}`, kind: 'question', held: true })
+        expect(c.active).toMatchObject({ text: GC, revision: 1 })
+        const m = c.manual('hotkey')
+        expect(m.type === 'new' && m.question).toMatchObject({ text: `${GC} ${half}`, startMs: 0, endMs: 7000 })
+        expect(c.manual('hotkey').type).toBe('reanswer')
+      }
+    })
+
+    it('the second half goes on joining, and a dismissed one is not brought back', () => {
+      const c = answered()
+      c.onUtterance(say('и про поколения объектов в куче', 4000, 6000), true)
+      c.onUtterance(say('и про паузы при полной сборке', 8000, 10_000), true)
+      expect(c.candidates.map((x) => x.text)).toEqual([`${GC} и про поколения объектов в куче и про паузы при полной сборке`])
+      c.dismissCandidate(c.candidates[0].questionId)
+      expect(c.manual('hotkey').type).toBe('reanswer')
+    })
+
+    it('what was not a continuation before does not become a waiting question', () => {
+      const cases: [string, Parameters<QuestionCoordinator['onUtterance']>[0]][] = [
+        ['too late', say('и про поколения объектов в куче', 5600, 8000)],
+        ['overlapping', say('и про поколения объектов в куче', 1900, 4000)],
+        ['unknown', say('в куче', 2500, 3000)],
+        ['small talk', say('Спасибо', 2500, 3000)],
+        ['my voice', { ...say('и про поколения объектов в куче', 2500, 4000), source: 'user' }],
+        ['the question again', say(GC, 2500, 4000)]
+      ]
+      for (const [name, u] of cases) {
+        const c = answered()
+        c.onUtterance(u, true)
+        expect(c.candidates, name).toEqual([])
+      }
+      const own = answered()
+      own.onUtterance(say(THREADS, 2500, 4000), true)
+      expect(own.candidates.map((x) => x.text)).toEqual([THREADS])
+    })
+
+    it('in practice mode reading the answer aloud is not a second half', () => {
+      const c = coord(true)
+      const d = c.onUtterance({ ...say(GC, 0, 2000), source: 'user' })
+      c.markAnswered(d.type === 'new' ? d.question.questionId : '', 1)
+      expect(c.onUtterance({ ...say(STATEMENT, 3000, 5000), source: 'user' }, true).type).toBe('ignore')
+    })
+
+    it('the tail of a cut phrase whose answer is ready waits too, if there is something in it', () => {
+      const c = answered()
+      c.phraseCut()
+      c.onUtterance(say('в куче', 1900, 2300), true)
+      expect(c.candidates).toEqual([])
+      c.onUtterance(say('и про поколения объектов в куче', 1900, 4000), true)
+      expect(c.candidates.map((x) => x.text)).toEqual([`${GC} и про поколения объектов в куче`])
+    })
+
+    it('a follow-up after the reading time opens a new question that keeps the context', () => {
+      const c = answered()
+      const d = c.onUtterance(say('А почему именно так?', 25_000, 26_000))
+      expect(d.type === 'new' && d.question.text).toBe(`${GC} → А почему именно так?`)
+    })
+
+    it('a question that is not answered yet is still completed by the next phrase', () => {
+      const c = coord()
+      c.onUtterance(say(GC, 0, 2000))
+      expect(c.onUtterance(say('Какие бывают поколения?', 2500, 4000), true).type).toBe('revise')
+    })
+
+    it('a new question waits as a candidate and the answer key takes it', () => {
+      const c = answered()
+      expect(c.onUtterance(say(THREADS, 10_000, 12_000), true).type).toBe('candidate')
+      expect(c.active?.text).toBe(GC)
+      const m = c.manual('hotkey')
+      expect(m.type === 'new' && m.question.text).toBe(THREADS)
+      expect(c.candidates).toHaveLength(0)
+      expect(c.manual('hotkey').type).toBe('reanswer')
+    })
+
+    it('the rest of a waiting question joins it, and its repetition is a duplicate', () => {
+      const c = answered()
+      c.onUtterance(say(THREADS, 10_000, 12_000), true)
+      c.onUtterance(say('И какие бывают планировщики задач.', 13_000, 15_000), true)
+      c.onUtterance(say('А почему так?', 25_000, 26_000), true)
+      const text = `${THREADS} И какие бывают планировщики задач. → А почему так?`
+      expect(c.candidates.map((x) => x.text)).toEqual([text])
+      expect(c.onUtterance(say(text, 30_000, 33_000), true).type).toBe('duplicate')
+      const m = c.manual('hotkey')
+      expect(m.type === 'new' && m.question).toMatchObject({ text, startMs: 10_000, endMs: 26_000 })
+      expect(c.manual('hotkey').type).toBe('reanswer')
+    })
+
+    it('what was said after a waiting question does not hide it from the answer key', () => {
+      const c = answered()
+      c.onUtterance(say(STATEMENT, 5600, 6000), true)
+      c.onUtterance(say(THREADS, 10_000, 12_000), true)
+      c.onUtterance(say('У нас в команде много кода на потоках', 30_000, 32_000), true)
+      const m = c.manual('hotkey')
+      expect(m.type === 'new' && m.question.text).toBe(`${THREADS} У нас в команде много кода на потоках`)
+      expect(c.manual('hotkey').type).toBe('reanswer')
+      c.onUtterance(say('Что такое индекс в базе данных?', 50_000, 52_000), true)
+      c.onUtterance(say('У нас сейчас большая база', 56_000, 58_000), true)
+      const next = c.manual('hotkey')
+      expect(next.type === 'new' && next.question.text).toBe('Что такое индекс в базе данных? У нас сейчас большая база')
+    })
+
+    it('a dismissed question stays dismissed for the answer key', () => {
+      const c = answered()
+      c.onUtterance(say(THREADS, 10_000, 12_000), true)
+      c.dismissCandidate(c.candidates[0].questionId)
+      const m = c.manual('hotkey')
+      expect(m.type === 'reanswer' && m.question.text).toBe(GC)
+    })
+
+    it('confirming an older waiting question keeps the newer one waiting', () => {
+      const c = answered()
+      c.onUtterance(say(THREADS, 10_000, 12_000), true)
+      c.onUtterance(say('Что такое индекс в базе данных?', 20_000, 22_000), true)
+      c.confirmCandidate(c.candidates[0].questionId)
+      expect(c.active?.text).toBe(THREADS)
+      expect(c.candidates.map((x) => x.text)).toEqual(['Что такое индекс в базе данных?'])
+    })
+
+    it('only speech of the same person may continue a waiting question', () => {
+      const c = coord(true)
+      c.onUtterance({ source: 'remote', text: 'Чем отличается процесс от потока?', startMs: 0, endMs: 2000 }, true)
+      expect(c.waiting?.text).toBe('Чем отличается процесс от потока?')
+      expect(c.mayContinueWaiting('remote', 3000, 'и')).toBe(true)
+      expect(c.mayContinueWaiting('user', 3000, 'и')).toBe(false)
+      c.dismissCandidate(c.waiting!.questionId)
+      expect(c.waiting).toBeNull()
+      expect(c.mayContinueWaiting('remote', 3000, 'и')).toBe(false)
+    })
+
+    it('a monologue does not grow a waiting question without end or swallow the questions in it', () => {
+      const c = answered()
+      c.onUtterance(say(THREADS, 10_000, 12_000), true)
+      const phrase = (i: number) => `И вот в нашем проекте мы используем много сервисов ${'абвгдежзик'[i % 10].repeat(5)}${i}`
+      const texts: string[] = []
+      let at = 12_500
+      for (let i = 0; i < 240; i++, at += 5000) {
+        c.onUtterance(say(i % 60 === 59 ? `Каким образом настроен ${'лмнопрстуф'[Math.floor(i / 60)].repeat(6)} в проекте?` : phrase(i), at, at + 4500), true)
+        texts.push(...c.candidates.map((x) => x.text))
+      }
+      expect(Math.max(...texts.map((x) => x.length))).toBeLessThanOrEqual(DEFAULT_COORDINATOR.maxChars)
+      expect(c.candidates).toHaveLength(3)
+      for (const [i, x] of c.candidates.entries()) expect(x.text.startsWith(`Каким образом настроен ${'мно'[i].repeat(6)} в проекте?`)).toBe(true)
+      const m = c.manual('hotkey')
+      expect(m.type === 'new' && m.question.text.length).toBeLessThanOrEqual(1200)
+    })
+
+    it('a waiting question stops growing by length and by time', () => {
+      const long = answered()
+      long.onUtterance(say(THREADS, 10_000, 12_000), true)
+      const rest = 'и ещё '.repeat(170)
+      expect(long.onUtterance(say(rest, 13_000, 15_000), true).type).toBe('ignore')
+      expect(long.mayContinueWaiting('remote', 13_000, rest)).toBe(true)
+
+      const old = answered()
+      old.onUtterance(say(THREADS, 10_000, 60_000), true)
+      expect(old.mayContinueWaiting('remote', 61_000, 'и')).toBe(true)
+      expect(old.onUtterance(say('и какие бывают планировщики задач', 61_000, 70_001), true).type).toBe('ignore')
+      expect(old.onUtterance(say('и какие бывают планировщики задач', 61_000, 70_000), true).type).toBe('candidate')
+      expect(old.mayContinueWaiting('remote', 71_000, 'и')).toBe(false)
+    })
+
+    it('the active question does not grow without end either', () => {
+      const c = coord()
+      c.onUtterance(say(GC, 0, 2000))
+      for (let i = 0; i < 60; i++) c.onUtterance(say(`и ещё про ${'абвгдежзик'[i % 10].repeat(5)}${i} расскажите нам`, 2500 + i * 5000, 7000 + i * 5000))
+      expect(c.active?.text.startsWith(`${GC} и ещё про`)).toBe(true)
+      expect(c.active!.endMs - c.active!.startMs).toBeLessThanOrEqual(60_000)
+      const why = c.onUtterance(say('А почему именно так?', c.active!.endMs + 20_000, c.active!.endMs + 22_000))
+      expect(why.type === 'new' && why.question.text).toBe('А почему именно так?')
+    })
+
+    it('a new question drops candidates heard before it', () => {
+      const c = coord()
+      c.onUtterance(say('чем занимались', 0, 1000))
+      expect(c.candidates).toHaveLength(1)
+      c.onUtterance(say(GC, 20_000, 22_000))
+      expect(c.candidates).toHaveLength(0)
+    })
+  })
+
   it('answer-now with nothing heard reports it instead of inventing a question', () => {
     expect(coord().manual('hotkey').type).toBe('ignore')
   })

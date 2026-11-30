@@ -266,6 +266,80 @@ describe('AsrManager backlog cap', () => {
   })
 })
 
+describe('AsrManager.settled', () => {
+  const clip = (id: string, over: object = {}) => ({ ...job(), utteranceId: id, ...over })
+  const watch = (p: Promise<void>) => {
+    const state = { done: false }
+    void p.then(() => (state.done = true))
+    return state
+  }
+
+  it('is immediate when no final waits: partials do not hold it up', async () => {
+    const { mgr } = setup()
+    await mgr.settled(['remote'])
+    mgr.push(clip('p', { final: false }))
+    await mgr.settled(['remote'])
+  })
+
+  it('waits for the finals received so far and resolves after they are emitted', async () => {
+    const { mgr, ev } = setup()
+    mgr.push(clip('a'))
+    mgr.push(clip('b'))
+    const order: string[] = []
+    ev.segment.mockImplementation((s) => order.push(s.segmentId))
+    const p = mgr.settled(['remote']).then(() => order.push('settled'))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(order).toEqual([])
+    servers[0].finishStart()
+    await p
+    expect(order).toEqual(['a', 'b', 'settled'])
+  })
+
+  it('later finals and the other source do not hold it up', async () => {
+    autoStart = true
+    hangs = (pcm) => !isWarmup(pcm) && pcm.length !== 1600
+    const { mgr } = setup()
+    mgr.push(clip('a'))
+    const waiting = mgr.settled(['remote'])
+    mgr.push(clip('later', { pcm: new Int16Array(3200) }))
+    await waiting
+    await mgr.settled(['user'])
+    expect(watch(mgr.settled(['remote'])).done).toBe(false)
+    mgr.stop()
+  })
+
+  it('a stopped recognizer or a new session releases the wait for queued phrases', async () => {
+    for (const end of ['stop', 'resetSession'] as const) {
+      autoStart = true
+      hangs = (pcm) => !isWarmup(pcm)
+      const { mgr } = setup()
+      mgr.push(clip('stuck', { source: 'user' }))
+      mgr.push(clip('queued'))
+      const w = watch(mgr.settled(['remote']))
+      await new Promise((r) => setTimeout(r, 10))
+      expect(w.done).toBe(false)
+      mgr[end]()
+      await new Promise((r) => setTimeout(r, 0))
+      expect(w.done).toBe(true)
+      mgr.stop()
+    }
+  })
+
+  it('a phrase dropped from the backlog releases the wait', async () => {
+    autoStart = true
+    hangs = (pcm) => !isWarmup(pcm)
+    const { mgr } = setup()
+    mgr.push(clip('stuck', { source: 'user' }))
+    await new Promise((r) => setTimeout(r, 10))
+    mgr.push(clip('old', { pcm: new Int16Array(160_000) }))
+    const w = watch(mgr.settled(['remote']))
+    for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) mgr.push(clip(id, { pcm: new Int16Array(160_000) }))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(w.done).toBe(true)
+    mgr.stop()
+  })
+})
+
 describe('AsrManager jobs during a start', () => {
   it('a job that arrives while the server is still loading waits for it', async () => {
     const { mgr, ev } = setup()

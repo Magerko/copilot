@@ -1,11 +1,13 @@
 import { Fragment, type ReactNode } from 'react'
 
 /** Minimal markdown → React (no HTML injection path): headings, lists, fenced code, inline code, bold. */
-export function Markdown({ text }: { text: string }) {
+export function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
   const blocks: ReactNode[] = []
   const lines = text.replace(/\r/g, '').split('\n')
   let i = 0
   let key = 0
+  // Only the last line can still be growing.
+  const inline = (s: string) => <MarkdownInline text={s} streaming={streaming && i >= lines.length} />
   while (i < lines.length) {
     const line = lines[i]
     if (/^```/.test(line)) {
@@ -17,8 +19,8 @@ export function Markdown({ text }: { text: string }) {
       continue
     }
     if (/^#{1,6}\s/.test(line)) {
-      blocks.push(<h4 key={key++}>{inline(line.replace(/^#+\s*/, ''))}</h4>)
       i++
+      blocks.push(<h4 key={key++}>{inline(line.replace(/^#+\s*/, ''))}</h4>)
       continue
     }
     if (/^\s*([-*•]|\d+[.)])\s+/.test(line)) {
@@ -27,7 +29,7 @@ export function Markdown({ text }: { text: string }) {
       blocks.push(
         <ul key={key++}>
           {items.map((it, j) => (
-            <li key={j}>{inline(it)}</li>
+            <li key={j}>{j < items.length - 1 ? <MarkdownInline text={it} /> : inline(it)}</li>
           ))}
         </ul>
       )
@@ -44,8 +46,10 @@ export function Markdown({ text }: { text: string }) {
   return <div className="md">{blocks}</div>
 }
 
-function inline(s: string): ReactNode {
-  const parts = s.split(/(`[^`]+`|\*\*[^*]+\*\*)/g)
+/** Bold and code only, for one-line answers and bullets that must not become blocks. */
+export function MarkdownInline({ text, streaming = false }: { text: string; streaming?: boolean }) {
+  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g)
+  if (streaming) hideOpenBold(parts)
   return parts.map((p, i) =>
     p.startsWith('`') && p.endsWith('`') && p.length > 1 ? (
       <code key={i}>{p.slice(1, -1)}</code>
@@ -55,4 +59,24 @@ function inline(s: string): ReactNode {
       <Fragment key={i}>{p}</Fragment>
     )
   )
+}
+
+/** While an answer streams, «**» arrives before its pair; I hide it instead of flashing raw asterisks. Even items are plain text. */
+function hideOpenBold(parts: string[]): void {
+  const last = parts.length - 1
+  parts[last] = parts[last].replace(/\*{1,2}$/, '')
+  for (let i = last; i >= 0; i -= 2) {
+    const at = parts[i].search(/\*\*(?=\S)(?!.*\*\*)/s)
+    if (at < 0) continue
+    parts[i] = parts[i].slice(0, at) + parts[i].slice(at + 2)
+    return
+  }
+}
+
+/** The lines of a bullet list without their markers; a line may open with bold instead of a marker. */
+export function bulletLines(text: string): string[] {
+  return text
+    .split('\n')
+    .map((l) => l.replace(/^\s*(?:[•-]|\*(?!\*))?\s*/, '').trim())
+    .filter(Boolean)
 }

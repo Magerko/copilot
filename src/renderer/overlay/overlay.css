@@ -108,6 +108,16 @@ body {
   letter-spacing: -0.005em;
   margin-bottom: 8px;
 }
+.ov-say strong,
+.ov-points strong {
+  color: var(--accent);
+  font-weight: 700;
+}
+.ov-say code,
+.ov-points code {
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
 .ov-say .md {
   font-size: 0.74em;
   font-weight: 400;

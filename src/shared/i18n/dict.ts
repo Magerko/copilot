@@ -713,6 +713,7 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   ],
   'Продолжить сверх лимита': ['Continue over the limit', 'Продовжити понад ліміт', '超出上限继续'],
   'Возможный вопрос': ['Possible question', 'Можливе питання', '可能的问题'],
+  'Новый вопрос': ['New question', 'Нове питання', '新问题'],
   'Это вопрос': ['It is a question', 'Це питання', '这是问题'],
   Нет: ['No', 'Ні', '否'],
   Вопрос: ['Question', 'Питання', '问题'],
@@ -861,6 +862,7 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   'Настройка заняла {v} мин.': ['Setup took {v} min.', 'Налаштування зайняло {v} хв.', '设置用时 {v} 分钟。'],
   Готово: ['Done', 'Готово', '完成'],
   'HR / поведенческое': ['HR / behavioral', 'HR / поведінкове', 'HR / 行为面试'],
+  'QA / тестирование': ['QA / testing', 'QA / тестування', 'QA / 测试'],
   'Coding-интервью': ['Coding interview', 'Coding-інтерв’ю', '编程面试'],
   'Рабочая встреча': ['Work meeting', 'Робоча зустріч', '工作会议'],
   'Максимально коротко': ['As short as possible', 'Максимально коротко', '尽量简短'],
@@ -1399,6 +1401,7 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   микрофон: ['microphone', 'мікрофон', '麦克风'],
   // renderer/overlay
   'Слушаю…': ['Listening…', 'Слухаю…', '正在聆听…'],
+  'Дослушиваю вопрос…': ['Hearing the question out…', 'Дослуховую питання…', '正在听完问题…'],
   'Генерирую…': ['Generating…', 'Генерую…', '正在生成…'],
   'Пауза — захват остановлен': ['Paused — capture stopped', 'Пауза — захоплення зупинено', '已暂停 — 捕获已停止'],
   '{v} с': ['{v} s', '{v} с', '{v} 秒'],

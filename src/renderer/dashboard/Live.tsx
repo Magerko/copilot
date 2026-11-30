@@ -3,7 +3,7 @@ import type { AnswerEvent, AppSnapshot } from '@shared/types'
 import { api } from '../lib/api'
 import { t } from '@shared/i18n'
 import { SYSTEM_FALLBACK } from '@shared/loopback'
-import { Markdown } from '../lib/md'
+import { Markdown, MarkdownInline } from '../lib/md'
 import type { Ctx } from './App'
 import { pretty } from '../lib/keys'
 import { Meter } from './ui'
@@ -148,11 +148,11 @@ export function Live({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
           {snap.candidates.map((c) => (
             <div key={c.questionId} className="banner warn row between">
               <span>
-                <span className="muted">{t('Возможный вопрос')}:</span> {c.text}
+                <span className="muted">{c.held ? t('Новый вопрос') : t('Возможный вопрос')}:</span> {c.text}
               </span>
               <span className="row">
                 <button className="btn sm" onClick={() => void api.session.confirm(c.questionId)}>
-                  {t('Это вопрос')}
+                  {c.held ? t('Ответить') : t('Это вопрос')}
                 </button>
                 <button className="btn sm ghost" onClick={() => void api.session.dismiss(c.questionId)}>
                   {t('Нет')}
@@ -198,7 +198,13 @@ export function Live({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
 
               {(a.say || a.screen) && (
                 <div className="ans-say">
-                  {a.screen ? <Markdown text={a.screen.text} /> : a.say!.text || '…'}
+                  {a.screen ? (
+                    <Markdown text={a.screen.text} streaming={a.screen.status === 'streaming'} />
+                  ) : a.say!.text ? (
+                    <MarkdownInline text={a.say!.text} streaming={a.say!.status === 'streaming'} />
+                  ) : (
+                    '…'
+                  )}
                   <Prov a={a.screen ?? a.say} />
                   {(a.say ?? a.screen)?.error && (
                     <div className="banner error small">
@@ -210,14 +216,14 @@ export function Live({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
               {a.points && (
                 <div>
                   <h3 className="muted">{t('Тезисы')}</h3>
-                  <Markdown text={a.points.text || '…'} />
+                  <Markdown text={a.points.text || '…'} streaming={a.points.status === 'streaming'} />
                   {a.points.error && <div className="banner error small">{a.points.error.message}</div>}
                 </div>
               )}
               {a.deep && (
                 <div>
                   <h3 className="muted">{t('Подробнее')}</h3>
-                  <Markdown text={a.deep.text || '…'} />
+                  <Markdown text={a.deep.text || '…'} streaming={a.deep.status === 'streaming'} />
                   <Prov a={a.deep} />
                   {a.deep.error && <div className="banner error small">{a.deep.error.message}</div>}
                 </div>

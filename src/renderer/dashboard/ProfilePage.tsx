@@ -11,6 +11,7 @@ export const PRESET_LABEL: Record<Profile['preset'], string> = {
   backend: 'Backend',
   frontend: 'Frontend',
   devops: 'DevOps / SRE',
+  qa: tk('QA / тестирование'),
   system_design: 'System Design',
   coding: tk('Coding-интервью'),
   meeting: tk('Рабочая встреча')
