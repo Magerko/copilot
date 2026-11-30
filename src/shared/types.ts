@@ -124,6 +124,8 @@ export interface ProviderConfig {
   protocol: ProviderProtocol
   baseUrl: string
   hasKey: boolean
+  /** How many API keys are saved; more than one makes a pool. */
+  keyCount?: number
   allowFallback: boolean
   timeoutMs: number
 }

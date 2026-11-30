@@ -178,6 +178,14 @@ textarea.input {
   padding: 8px 10px;
   resize: vertical;
 }
+/* API keys stay hidden in a shared screen until the field has focus. */
+textarea.key-input:not(:focus) {
+  -webkit-text-security: disc;
+}
+textarea.key-input {
+  min-height: 0;
+  resize: vertical;
+}
 
 label.field {
   display: grid;

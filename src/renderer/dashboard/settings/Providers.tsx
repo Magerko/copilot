@@ -150,17 +150,26 @@ export function ProviderForm({
             </label>
             <label className="field">
               <span>
-                {t('API-ключ')} {initial?.hasKey ? t('(сохранён — введите новый, чтобы заменить)') : info.needsKey ? '' : t('(не обязателен)')}{' '}
+                {t('API-ключ')}{' '}
+                {initial?.hasKey
+                  ? (initial.keyCount ?? 1) > 1
+                    ? t('(сохранено ключей: {n} — введите новые, чтобы заменить весь список)', { n: initial.keyCount ?? 1 })
+                    : t('(сохранён — введите новый, чтобы заменить)')
+                  : info.needsKey
+                    ? ''
+                    : t('(не обязателен)')}{' '}
                 {info.keyUrl && (
                   <a href="#" onClick={() => void api.open(info.keyUrl!)}>
                     {t('где взять')}
                   </a>
                 )}
               </span>
-              <input
-                className="input mono"
-                type="password"
+              {/* Several keys, one per line, make a pool. A textarea can't mask input, so CSS hides the keys until focus. */}
+              <textarea
+                className="input mono key-input"
+                rows={Math.min(5, Math.max(1, key.split('\n').length))}
                 autoComplete="off"
+                spellCheck={false}
                 value={key}
                 onChange={(e) => setKey(e.target.value)}
                 placeholder={initial?.hasKey ? '••••••••' : ''}
@@ -182,7 +191,8 @@ export function ProviderForm({
       <div className="small muted" hidden={!!info.login}>
         {isMac
           ? t('Ключ шифруется macOS (Связка ключей) и не попадает в настройки, логи и экспорт.')
-          : t('Ключ шифруется Windows (DPAPI) и не попадает в настройки, логи и экспорт.')}
+          : t('Ключ шифруется Windows (DPAPI) и не попадает в настройки, логи и экспорт.')}{' '}
+        {t('Несколько ключей — по одному в строке: запросы идут по очереди, а ключ, упёршийся в лимит (429), баланс или отказ, временно пропускается.')}
       </div>
       <ErrorText text={err} />
       {warn && <div className="banner warn small">{warn}</div>}
@@ -359,6 +369,7 @@ export function ProvidersTab({ ctx }: { ctx: Ctx }) {
             <b>{p.label}</b>
             <span className="faint mono small grow">{p.baseUrl}</span>
             {p.hasKey && <span className="chip">{isMac ? t('ключ зашифрован') : t('ключ в DPAPI')}</span>}
+            {(p.keyCount ?? 0) > 1 && <span className="chip">{t('пул: {n} ключей', { n: p.keyCount ?? 0 })}</span>}
             {p.allowFallback && <span className="chip">{t('запасной')}</span>}
             <button className="btn sm" onClick={() => setEditing(p)}>
               {t('Изменить')}
