@@ -274,6 +274,9 @@ export interface Candidate {
   held?: boolean
 }
 
+/** When answer-now ends the phrase being spoken: at its next short pause, at once, or not any more. */
+export type CutWhen = 'pause' | 'now' | 'never'
+
 export interface SessionCost {
   usd: number | null
   unknownPriced: number
@@ -294,6 +297,8 @@ export interface AppSnapshot {
   cost: SessionCost
   budgetBlocked: string | null
   levels: Record<Source, number>
+  /** Answer-now was pressed and waits for the phrase being spoken. */
+  answerPending: boolean
   notice: string | null
 }
 

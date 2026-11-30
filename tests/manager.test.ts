@@ -1,12 +1,13 @@
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setLang, t } from '@shared/i18n'
 import type { ChatRequest, Profile, ProviderConfig, Settings, Source, StreamChunk } from '@shared/types'
 import { BudgetManager } from '../src/main/budget/budget'
 import type { ProviderAdapter } from '../src/main/providers/adapter'
 import { msgStatus, SessionManager, type ResolvedTarget } from '../src/main/session/manager'
+import type { SpeechWait } from '../src/main/session/settle'
 import { Db } from '../src/main/storage/db'
 import { DEFAULT_SETTINGS, deepMerge } from '../src/main/storage/settings'
 
@@ -40,7 +41,7 @@ interface SetupOpts {
   offline?: boolean
   history?: boolean
   autoAnswer?: boolean
-  settleSpeech?: (sources: Source[]) => Promise<void>
+  settleSpeech?: (sources: Source[]) => SpeechWait
   now?: () => number
 }
 
@@ -105,11 +106,18 @@ async function until(cond: () => boolean, ms = 2000) {
 const heard = (mgr: SessionManager, text: string, startMs: number, endMs: number, source: Source = 'remote') =>
   mgr.onSegment({ sessionId: mgr.snap.sessionId!, segmentId: `s${startMs}`, source, startMs, endMs, text, isFinal: true, lang: 'ru' })
 
+/** Nothing is being spoken. */
+const quiet = (): SpeechWait => ({ done: Promise.resolve(), hurry: () => {}, cancel: () => {} })
+
 /** Each press waits until the test lets it through. */
 function presses() {
-  const waits: { sources: Source[]; finish: () => void; fail: () => void }[] = []
-  const settleSpeech = (sources: Source[]) =>
-    new Promise<void>((resolve, reject) => waits.push({ sources, finish: resolve, fail: () => reject(new Error('settle')) }))
+  const waits: { sources: Source[]; finish: () => void; fail: () => void; hurry: ReturnType<typeof vi.fn<() => void>>; cancel: ReturnType<typeof vi.fn<() => void>> }[] = []
+  const settleSpeech = (sources: Source[]): SpeechWait => {
+    const hurry = vi.fn<() => void>()
+    const cancel = vi.fn<() => void>()
+    const done = new Promise<void>((resolve, reject) => waits.push({ sources, finish: resolve, fail: () => reject(new Error('settle')), hurry, cancel }))
+    return { done, hurry, cancel }
+  }
   return { waits, settleSpeech }
 }
 
@@ -155,11 +163,24 @@ describe('answer-now during a phrase', () => {
   })
 
   it('a press without any speech says so', async () => {
-    const { mgr, adapter } = setup({ settleSpeech: async () => {} })
+    const { mgr, adapter } = setup({ settleSpeech: quiet })
     mgr.start({ mode: 'live' })
     mgr.answerNow('say', 'hotkey')
     await until(() => !!mgr.snap.notice)
     expect(adapter.calls).toHaveLength(0)
+  })
+
+  it('shows that it waits, and stops showing it when it answers', async () => {
+    const { waits, settleSpeech } = presses()
+    const { mgr } = setup({ autoAnswer: false, settleSpeech })
+    mgr.start({ mode: 'live' })
+    heard(mgr, GC, 0, 2000)
+    expect(mgr.snap.answerPending).toBe(false)
+    mgr.answerNow('say', 'hotkey')
+    expect(mgr.snap.answerPending).toBe(true)
+    waits[0].finish()
+    await until(() => mgr.snap.answers.say?.status === 'done')
+    expect(mgr.snap.answerPending).toBe(false)
   })
 
   it('repeated presses during the wait are one press, and auto-answer is not doubled', async () => {
@@ -169,6 +190,8 @@ describe('answer-now during a phrase', () => {
     mgr.answerNow('say', 'hotkey')
     mgr.answerNow('say', 'manual')
     expect(waits).toHaveLength(1)
+    expect(waits[0].hurry).toHaveBeenCalledOnce()
+    expect(waits[0].cancel).not.toHaveBeenCalled()
     heard(mgr, THREADS, 0, 2000)
     waits[0].finish()
     await until(() => mgr.snap.answers.say?.status === 'done' && mgr.snap.answers.points?.status === 'done')
@@ -188,7 +211,7 @@ describe('answer-now during a phrase', () => {
   })
 
   it('a press after the answer still asks for another one', async () => {
-    const { mgr, adapter } = setup({ settleSpeech: async () => {} })
+    const { mgr, adapter } = setup({ settleSpeech: quiet })
     mgr.start({ mode: 'live' })
     heard(mgr, THREADS, 0, 2000)
     await until(() => mgr.snap.answers.say?.status === 'done' && mgr.snap.answers.points?.status === 'done')
@@ -198,7 +221,7 @@ describe('answer-now during a phrase', () => {
 
   it('keeps answering when the rest of the question arrives with auto-answer off', async () => {
     for (const start of ['Чем отличается процесс', 'Расскажите, чем отличается процесс от потока']) {
-      const { mgr } = setup({ autoAnswer: false, delayMs: 20, settleSpeech: async () => {} })
+      const { mgr } = setup({ autoAnswer: false, delayMs: 20, settleSpeech: quiet })
       mgr.start({ mode: 'live' })
       heard(mgr, start, 0, 2000)
       mgr.answerNow('say', 'hotkey')
@@ -210,7 +233,7 @@ describe('answer-now during a phrase', () => {
   })
 
   it('without a press the rest of the question does not start an answer with auto-answer off', async () => {
-    const { mgr, adapter } = setup({ autoAnswer: false, settleSpeech: async () => {} })
+    const { mgr, adapter } = setup({ autoAnswer: false, settleSpeech: quiet })
     mgr.start({ mode: 'live' })
     heard(mgr, 'Расскажите, чем отличается процесс от потока', 0, 2000)
     heard(mgr, 'Какие бывают потоки?', 2100, 4000)
@@ -220,17 +243,22 @@ describe('answer-now during a phrase', () => {
     expect(adapter.calls).toHaveLength(0)
   })
 
-  it('stopping during the wait drops the press', async () => {
-    const { waits, settleSpeech } = presses()
-    const { mgr, adapter } = setup({ autoAnswer: false, settleSpeech })
-    mgr.start({ mode: 'live' })
-    heard(mgr, GC, 0, 2000)
-    mgr.answerNow('say', 'hotkey')
-    mgr.stop()
-    waits[0].finish()
-    await sleep(20)
-    expect(adapter.calls).toHaveLength(0)
-    expect(mgr.snap.state).toBe('stopped')
+  it('stopping or pausing during the wait drops the press', async () => {
+    for (const end of ['stop', 'panic', 'pause'] as const) {
+      const { waits, settleSpeech } = presses()
+      const { mgr, adapter } = setup({ autoAnswer: false, settleSpeech })
+      mgr.start({ mode: 'live' })
+      heard(mgr, GC, 0, 2000)
+      mgr.answerNow('say', 'hotkey')
+      mgr[end]()
+      expect(waits[0].cancel, end).toHaveBeenCalledOnce()
+      expect(mgr.snap.answerPending, end).toBe(false)
+      if (end === 'pause') mgr.resume()
+      waits[0].finish()
+      await sleep(20)
+      expect(adapter.calls, end).toHaveLength(0)
+      expect(mgr.snap.state).toBe(end === 'pause' ? 'answer_ready' : 'stopped')
+    }
   })
 
   it('a press from the old session neither blocks nor answers in the new one', async () => {
@@ -264,6 +292,8 @@ describe('answer-now during a phrase', () => {
       heard(mgr, GC, 0, 2000)
       mgr.answerNow('say', 'hotkey')
       act(mgr)
+      expect(waits[0].cancel, name).toHaveBeenCalledOnce()
+      expect(mgr.snap.answerPending, name).toBe(false)
       heard(mgr, 'Мы сейчас используем микросервисную архитектуру в компании', 30_000, 32_000)
       waits[0].finish()
       await sleep(60)
@@ -300,7 +330,7 @@ describe('answer on screen while the interviewer keeps talking', () => {
 
   it('keeps the answer and offers the new question when auto-answer is off, however long it is read', async () => {
     let now = 1_000_000
-    const { mgr } = setup({ autoAnswer: false, settleSpeech: async () => {}, now: () => now })
+    const { mgr } = setup({ autoAnswer: false, settleSpeech: quiet, now: () => now })
     mgr.start({ mode: 'live' })
     heard(mgr, GC, 0, 2000)
     mgr.answerNow('say', 'hotkey')
@@ -318,7 +348,7 @@ describe('answer on screen while the interviewer keeps talking', () => {
   })
 
   it('a question that is only recognized does not hold the next one', () => {
-    const { mgr } = setup({ autoAnswer: false, settleSpeech: async () => {} })
+    const { mgr } = setup({ autoAnswer: false, settleSpeech: quiet })
     mgr.start({ mode: 'live' })
     heard(mgr, GC, 0, 2000)
     heard(mgr, THREADS, 9000, 11_000)
@@ -380,7 +410,7 @@ describe('answer on screen while the interviewer keeps talking', () => {
 
   it('the next question and a new session start without a hold', async () => {
     for (const reset of [(m: SessionManager) => m.nextQuestion(), (m: SessionManager) => void m.start({ mode: 'live' })]) {
-      const { mgr } = setup({ autoAnswer: false, settleSpeech: async () => {} })
+      const { mgr } = setup({ autoAnswer: false, settleSpeech: quiet })
       mgr.start({ mode: 'live' })
       heard(mgr, GC, 0, 2000)
       mgr.answerNow('say', 'hotkey')

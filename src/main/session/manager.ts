@@ -24,6 +24,7 @@ import { runStream } from '../providers/runner'
 import type { Db } from '../storage/db'
 import { AnswerBoard } from './board'
 import { DEFAULT_COORDINATOR, QuestionCoordinator, type Decision } from './coordinator'
+import type { SpeechWait } from './settle'
 
 export interface ResolvedTarget {
   cfg: ProviderConfig
@@ -44,8 +45,8 @@ export interface SessionDeps {
   emit(): void
   log(kind: string, data: unknown): void
   outcome?(providerId: string, model: string, ok: boolean): void
-  /** Cuts the phrase being spoken right now and resolves once it has been transcribed, or when the wait runs out. */
-  settleSpeech?(sources: Source[]): Promise<void>
+  /** Lets the phrase being spoken right now reach a pause and be transcribed; the wait is bounded. */
+  settleSpeech?(sources: Source[]): SpeechWait
 }
 
 interface Inflight {
@@ -92,6 +93,7 @@ export function emptySnapshot(): AppSnapshot {
     cost: { usd: 0, unknownPriced: 0, requests: 0 },
     budgetBlocked: null,
     levels: { user: 0, remote: 0 },
+    answerPending: false,
     notice: null
   }
 }
@@ -107,7 +109,7 @@ export class SessionManager {
   private persist = true
   private answerUserSource = false
   /** The answer-now press that is waiting for its phrase; a later action of the user replaces it. */
-  private press: object | null = null
+  private press: SpeechWait | null = null
   private requestedId: string | null = null
   private answeredAt = 0
 
@@ -172,7 +174,7 @@ export class SessionManager {
 
   stop(): void {
     if (!this.snap.sessionId) return
-    this.press = null
+    this.cancelPress()
     this.cancelAll()
     if (this.persist) this.d.db.endSession(this.snap.sessionId)
     Object.assign(this.snap, { sessionId: null, state: 'stopped', listening: false, partial: {}, candidates: [] })
@@ -187,6 +189,7 @@ export class SessionManager {
 
   pause(): void {
     if (!this.active) return
+    this.cancelPress()
     this.snap.listening = false
     this.snap.state = 'paused'
     this.snap.partial = {}
@@ -273,17 +276,33 @@ export class SessionManager {
       this.answerHeard(trigger)
       return
     }
-    if (this.press) return
-    const press = {}
-    this.press = press
+    if (this.press) {
+      this.press.hurry()
+      return
+    }
     const before = this.activeKey()
+    // The transcript on screen is ahead of the coordinator, which only gets finished phrases.
+    const press = this.d.settleSpeech(this.answerUserSource ? ['remote', 'user'] : ['remote'])
+    this.setPress(press)
     const proceed = () => {
       if (this.press !== press) return
-      this.press = null
+      this.setPress(null)
       this.answerHeard(trigger, before)
     }
-    // The transcript on screen is ahead of the coordinator, which only gets finished phrases.
-    this.d.settleSpeech(this.answerUserSource ? ['remote', 'user'] : ['remote']).then(proceed, proceed)
+    press.done.then(proceed, proceed)
+  }
+
+  private setPress(press: SpeechWait | null): void {
+    this.press = press
+    this.snap.answerPending = press !== null
+    this.d.emit()
+  }
+
+  /** A later action of the user replaces the press that still waits. */
+  private cancelPress(): void {
+    if (!this.press) return
+    this.press.cancel()
+    this.setPress(null)
   }
 
   private answerHeard(trigger: 'manual' | 'hotkey', before = this.activeKey()): void {
@@ -305,13 +324,13 @@ export class SessionManager {
   }
 
   askTyped(text: string): void {
-    this.press = null
+    this.cancelPress()
     if (!this.coord) this.start({ mode: 'practice' })
     this.handle(this.coord!.manual('typed', text), 'manual')
   }
 
   confirmCandidate(id: string): void {
-    this.press = null
+    this.cancelPress()
     if (this.coord) this.handle(this.coord.confirmCandidate(id), 'manual')
   }
 
@@ -322,13 +341,13 @@ export class SessionManager {
   }
 
   editQuestion(text: string): void {
-    this.press = null
+    this.cancelPress()
     if (this.coord) this.handle(this.coord.edit(text), 'manual')
   }
 
   nextQuestion(): void {
     if (!this.coord) return
-    this.press = null
+    this.cancelPress()
     this.cancelAll()
     this.coord.clear()
     this.board.setActive(null)
@@ -344,7 +363,7 @@ export class SessionManager {
   }
 
   async screen(image: ChatImage | null, ocrText: string | null, task: ScreenTask, withCode: boolean, codeLang: string): Promise<void> {
-    this.press = null
+    this.cancelPress()
     if (!this.coord) this.start({ mode: 'practice' })
     const labels: Record<ScreenTask, string> = { explain: t('Объясни условие'), approach: t('Предложи подход'), review: t('Разбери код') }
     const decision = this.coord!.manual('manual', t('[Экран] {v}', { v: labels[task] }))

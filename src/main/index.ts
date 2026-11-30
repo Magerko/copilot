@@ -102,9 +102,9 @@ let picker: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
 const settler = new SpeechSettler({
-  cut: (id, sources) => {
+  cut: (id, sources, when) => {
     if (!dashboard || dashboard.isDestroyed()) return false
-    dashboard.webContents.send('km:capture', { action: 'cut', id, sources })
+    dashboard.webContents.send('km:capture', { action: 'cut', id, sources, when })
     return true
   },
   transcribed: (sources) => asr.settled(sources)

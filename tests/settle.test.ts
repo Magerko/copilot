@@ -9,12 +9,16 @@ describe('SpeechSettler', () => {
     const steps: string[] = []
     let transcribe = () => {}
     const d: SettleDeps = {
-      cut: (id, sources) => (steps.push(`cut ${id} ${sources}`), true),
+      cut: (id, sources, when) => (steps.push(`cut ${id} ${sources} ${when}`), true),
       transcribed: (sources) => (steps.push(`transcribe ${sources}`), new Promise<void>((r) => (transcribe = r))),
       ...over
     }
     const settler = new SpeechSettler(d)
-    const settle = () => settler.settle(['remote']).then(() => steps.push('settled'))
+    const settle = () => {
+      const wait = settler.settle(['remote'])
+      void wait.done.then(() => steps.push('settled'))
+      return wait
+    }
     return { settler, steps, settle, transcribe: () => transcribe() }
   }
   const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms)
@@ -23,10 +27,10 @@ describe('SpeechSettler', () => {
     const { settler, steps, settle, transcribe } = setup()
     void settle()
     await tick(50)
-    expect(steps).toEqual(['cut 1 remote'])
+    expect(steps).toEqual(['cut 1 remote pause'])
     settler.acknowledge(1)
     await tick(50)
-    expect(steps).toEqual(['cut 1 remote', 'transcribe remote'])
+    expect(steps).toEqual(['cut 1 remote pause', 'transcribe remote'])
     transcribe()
     await tick()
     expect(steps.at(-1)).toBe('settled')
@@ -38,7 +42,49 @@ describe('SpeechSettler', () => {
     void settle()
     settler.acknowledge(1)
     await tick()
-    expect(steps).toEqual(['cut 1 remote', 'settled'])
+    expect(steps).toEqual(['cut 1 remote pause', 'settled'])
+  })
+
+  it('a second press cuts at once, and only while the phrase is still spoken', async () => {
+    const { settler, settle, steps } = setup()
+    const wait = settle()
+    wait.hurry()
+    expect(steps).toEqual(['cut 1 remote pause', 'cut 1 remote now'])
+    settler.acknowledge(1)
+    await tick()
+    wait.hurry()
+    expect(steps.at(-1)).toBe('transcribe remote')
+  })
+
+  it('a cancelled wait lets the phrase go on and leaves no timers', async () => {
+    const { settle, steps } = setup()
+    const wait = settle()
+    wait.cancel()
+    await tick()
+    expect(steps).toEqual(['cut 1 remote pause', 'cut 1 remote never', 'transcribe remote', 'settled'])
+    wait.hurry()
+    wait.cancel()
+    expect(steps).toHaveLength(4)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a wait cancelled during recognition has nothing to take back', async () => {
+    const { settler, settle, steps } = setup()
+    const wait = settle()
+    settler.acknowledge(1)
+    await tick()
+    wait.cancel()
+    await tick()
+    expect(steps).toEqual(['cut 1 remote pause', 'transcribe remote', 'settled'])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a recognizer error ends the wait', async () => {
+    const { settler, settle, steps } = setup({ transcribed: () => Promise.reject(new Error('x')) })
+    void settle()
+    settler.acknowledge(1)
+    await tick()
+    expect(steps.at(-1)).toBe('settled')
   })
 
   it('gives up on a capture window that does not answer', async () => {
@@ -80,7 +126,7 @@ describe('SpeechSettler', () => {
     void settle()
     settler.acknowledge(1)
     await tick(10)
-    expect(steps).toEqual(['cut 1 remote', 'settled', 'cut 2 remote'])
+    expect(steps).toEqual(['cut 1 remote pause', 'settled', 'cut 2 remote pause'])
     settler.acknowledge(2)
     await tick()
     expect(steps.at(-1)).toBe('settled')

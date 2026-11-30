@@ -118,8 +118,8 @@ export function Overlay() {
   return (
     <div className={`ov ${expanded ? 'expanded' : ''}`}>
       <header className="ov-head">
-        <span className={`dot ${snap.listening ? (snap.state === 'generating' ? 'busy' : 'ok') : snap.sessionId ? 'warn' : ''}`} />
-        <span className="ov-state">{t(STATE_LABEL[snap.state] ?? (q ? tk('Вопрос') : tk('Слушаю…')))}</span>
+        <span className={`dot ${snap.listening ? (snap.state === 'generating' || snap.answerPending ? 'busy' : 'ok') : snap.sessionId ? 'warn' : ''}`} />
+        <span className="ov-state">{snap.answerPending ? t('Дослушиваю вопрос…') : t(STATE_LABEL[snap.state] ?? (q ? tk('Вопрос') : tk('Слушаю…')))}</span>
         {snap.status.protection.state === 'ok' && (
           <span className="ov-shield" title={snap.status.protection.label}>
             ◈

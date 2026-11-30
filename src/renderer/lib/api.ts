@@ -2,6 +2,7 @@ import type {
   AnswerKind,
   AppSnapshot,
   AsrInstallResult,
+  CutWhen,
   AsrStatus,
   DeepPartial,
   DiagReport,
@@ -43,7 +44,7 @@ interface Bridge {
 export type CaptureMsg =
   | { action: 'start'; sessionId: string; startedAt: number }
   | { action: 'stop' | 'pause' | 'resume' }
-  | { action: 'cut'; id: number; sources: Source[] }
+  | { action: 'cut'; id: number; sources: Source[]; when: CutWhen }
 export interface PickerInit {
   dataUrl: string
   scale: number

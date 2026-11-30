@@ -1267,6 +1267,7 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   микрофон: ['microphone', 'мікрофон', '麦克风'],
   // renderer/overlay
   'Слушаю…': ['Listening…', 'Слухаю…', '正在聆听…'],
+  'Дослушиваю вопрос…': ['Hearing the question out…', 'Дослуховую питання…', '正在听完问题…'],
   'Генерирую…': ['Generating…', 'Генерую…', '正在生成…'],
   'Пауза — захват остановлен': ['Paused — capture stopped', 'Пауза — захоплення зупинено', '已暂停 — 捕获已停止'],
   '{v} с': ['{v} s', '{v} с', '{v} 秒'],

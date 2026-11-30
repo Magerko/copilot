@@ -1,6 +1,6 @@
 import { t, tk, tMsg } from '@shared/i18n'
 import { LOOPBACK_REASON, SYSTEM_FALLBACK } from '@shared/loopback'
-import type { EndOfSpeech, HelperFailure, LoopbackFailure, Source } from '@shared/types'
+import type { CutWhen, EndOfSpeech, HelperFailure, LoopbackFailure, Source } from '@shared/types'
 import { api, km } from './api'
 import { RemotePolicy } from './remotePolicy'
 
@@ -53,6 +53,10 @@ export function vadConfig(endOfSpeech: EndOfSpeech = 'reliable'): VadConfig {
   return { ...VAD, hangoverFrames: HANGOVER_FRAMES[endOfSpeech] ?? VAD.hangoverFrames }
 }
 
+/** Answer-now ends a phrase at a pause this long (240 ms): shorter than the hangover, yet rarely inside a word. */
+export const CUT_PAUSE_FRAMES = 12
+export const CUT_LIMIT_MS = 1700
+
 export interface Utterance {
   id: string
   startAt: number
@@ -73,6 +77,7 @@ export class Vad {
   private sinceStart = 0
   private startAt = 0
   private id = ''
+  private cutting: { done: () => void; timer: ReturnType<typeof setTimeout> } | null = null
 
   constructor(
     private onPartial: (u: Utterance) => void,
@@ -109,7 +114,8 @@ export class Vad {
       this.speech++
       this.silence = 0
     } else this.silence++
-    if (this.silence >= this.cfg.hangoverFrames || this.frames.length >= this.cfg.maxFrames) {
+    if (this.cutting && this.silence >= CUT_PAUSE_FRAMES) this.cutHere()
+    else if (this.silence >= this.cfg.hangoverFrames || this.frames.length >= this.cfg.maxFrames) {
       this.finish(this.silence >= this.cfg.hangoverFrames)
     } else if (this.sinceStart % this.cfg.partialEveryFrames === 0 && this.speech >= this.cfg.minSpeechFrames) {
       // Re-sending the whole utterance every second made partial work grow quadratically with its length.
@@ -124,9 +130,28 @@ export class Vad {
     if (this.active) this.finish(false)
   }
 
-  /** Answer-now ends the phrase here; one with too little speech to keep goes on, or its first words would be lost. */
-  cut(): void {
-    if (this.active && this.speech >= this.cfg.minSpeechFrames) this.finish(false)
+  /** Resolves once the phrase being spoken, if any, has been emitted. */
+  cut(when: CutWhen): Promise<void> {
+    this.endCut()
+    if (when === 'never' || !this.active) return Promise.resolve()
+    if (when === 'now' || this.silence >= CUT_PAUSE_FRAMES) {
+      this.cutHere()
+      return Promise.resolve()
+    }
+    return new Promise((done) => (this.cutting = { done, timer: setTimeout(() => this.cutHere(), CUT_LIMIT_MS) }))
+  }
+
+  private cutHere(): void {
+    // A phrase with too little speech to keep goes on, or its first words would be lost.
+    if (this.speech >= this.cfg.minSpeechFrames) this.finish(false)
+    this.endCut()
+  }
+
+  private endCut(): void {
+    if (!this.cutting) return
+    clearTimeout(this.cutting.timer)
+    this.cutting.done()
+    this.cutting = null
   }
 
   private finish(trimTail: boolean): void {
@@ -139,6 +164,7 @@ export class Vad {
     this.speech = 0
     this.silence = 0
     if (enough) this.onFinal(u)
+    this.endCut()
   }
 }
 
@@ -242,8 +268,8 @@ export class CaptureController {
     await Promise.all((Object.keys(this.channels) as Source[]).map((src) => this.close(src, true)))
   }
 
-  cut(sources: Source[]): void {
-    for (const src of sources) this.channels[src]?.vad.cut()
+  async cut(sources: Source[], when: CutWhen): Promise<void> {
+    await Promise.all(sources.map((src) => this.channels[src]?.vad.cut(when)))
   }
 
   private async open(source: Source): Promise<void> {
