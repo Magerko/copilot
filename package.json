@@ -43,6 +43,7 @@
   "author": "Copilot",
   "build": {
     "beforePack": "scripts/before-pack.cjs",
+    "afterPack": "scripts/after-pack.cjs",
     "appId": "app.copilot",
     "productName": "Copilot",
     "electronFuses": {
@@ -126,6 +127,7 @@
       "writeUpdateInfo": false
     },
     "nsis": {
+      "include": "resources/installer.nsh",
       "artifactName": "Copilot Setup ${version}.${ext}",
       "uninstallDisplayName": "Copilot",
       "oneClick": false,
