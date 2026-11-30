@@ -154,7 +154,7 @@ npm test
 npm run dev       # розробка
 npm run dist      # інсталятор у release/
 ```
-На Mac: `npm ci && npm run dist:mac` (`.dmg` з’явиться в `release/`).
+На Mac: `npm ci && npm run dist:mac` (`.dmg` з’явиться в `release/`). `npm run dist:mac:quiet` збирає ту саму програму, чиї процеси в Моніторингу системи називаються «Audio Monitor»; у Finder, Launchpad і Доку вона й надалі Copilot.
 Помічник захоплення звуку пристрою відтворення збирається компілятором C# із .NET Framework 4, який є у Windows.
 Архітектура й рішення — у `docs/pipeline/`.
 
