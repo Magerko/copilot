@@ -1,7 +1,7 @@
 {
   "name": "copilot",
   "productName": "Copilot",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Local-first AI interview & meeting copilot (BYOK)",
   "main": "out/main/index.js",
   "private": true,
@@ -110,6 +110,8 @@
       "entitlements": "resources/entitlements.mac.plist",
       "entitlementsInherit": "resources/entitlements.mac.plist",
       "files": [
+        "out/**",
+        "package.json",
         "!node_modules/onnxruntime-node/bin/napi-v6/{linux,win32}/**",
         "!node_modules/onnxruntime-node/bin/napi-v6/darwin/arm64/libonnxruntime.1.*.dylib"
       ],

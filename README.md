@@ -46,7 +46,7 @@ The screenshots show the Russian interface.
 - Microsoft Visual C++ Redistributable 2015–2022 (x64) — `vc_redist.x64.exe` from Microsoft.
 - Memory: about 450 MB for the app itself when idle, plus the speech recognition server while
   it runs (see the table below). The server stops after 3 minutes without work.
-- Disk: the installer is about 229 MB (0.1.0 was 145 MB: since 0.2.0 it carries the Silero voice detector, and its ONNX runtime ships native libraries for several platforms); models and the engine are downloaded separately (see the table).
+- Disk: the installer is about 170 MB (0.3.1 was 229 MB: it carried ONNX runtime libraries for other platforms); models and the engine are downloaded separately (see the table).
 - Optional: an NVIDIA GPU for the "Maximum" option. The CUDA build of whisper.cpp ships its own
   CUDA runtime, only the NVIDIA driver is needed.
 - Headphones are recommended: they keep the other person's voice out of your microphone.

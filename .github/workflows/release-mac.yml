@@ -49,6 +49,10 @@ jobs:
             node -e 'require(require("path").resolve(process.argv[1])); console.log("loads:", process.argv[1])' "$modules/$addon"
           done
           test ! -e "$app/Contents/Resources/loopback.exe"
+          inside=$(npx --no-install asar list "$app/Contents/Resources/app.asar")
+          if grep -qE '^/(src|tests|docs|scripts|.github)(/|$)' <<< "$inside"; then
+            echo "the package holds files of the repository"; exit 1
+          fi
       - name: Start the app
         shell: bash
         run: |
