@@ -111,7 +111,13 @@ const quiet = (): SpeechWait => ({ done: Promise.resolve(), hurry: () => {}, can
 
 /** Each press waits until the test lets it through. */
 function presses() {
-  const waits: { sources: Source[]; finish: () => void; fail: () => void; hurry: ReturnType<typeof vi.fn<() => void>>; cancel: ReturnType<typeof vi.fn<() => void>> }[] = []
+  const waits: {
+    sources: Source[]
+    finish: () => void
+    fail: () => void
+    hurry: ReturnType<typeof vi.fn<() => void>>
+    cancel: ReturnType<typeof vi.fn<() => void>>
+  }[] = []
   const settleSpeech = (sources: Source[]): SpeechWait => {
     const hurry = vi.fn<() => void>()
     const cancel = vi.fn<() => void>()
@@ -168,6 +174,30 @@ describe('answer-now during a phrase', () => {
     mgr.answerNow('say', 'hotkey')
     await until(() => !!mgr.snap.notice)
     expect(adapter.calls).toHaveLength(0)
+  })
+
+  it('a press with nothing to answer neither replaces nor clears the notice of somebody else', async () => {
+    const { mgr } = setup({ settleSpeech: quiet })
+    const none = t('Пока нечего отвечать — вопрос не распознан')
+    const press = async () => {
+      mgr.answerNow('say', 'hotkey')
+      await sleep(5)
+    }
+    mgr.start({ mode: 'live' })
+    mgr.notice('Весь звук Windows')
+    // No such candidate: ignored without a word of my own.
+    mgr.confirmCandidate('nope')
+    expect(mgr.snap.notice).toBe('Весь звук Windows')
+    await press()
+    await press()
+    expect(mgr.snap.notice).toBe(`${none} Весь звук Windows`)
+    mgr.confirmCandidate('nope')
+    expect(mgr.snap.notice).toBe('Весь звук Windows')
+    mgr.notice(null)
+    await press()
+    expect(mgr.snap.notice).toBe(none)
+    mgr.confirmCandidate('nope')
+    expect(mgr.snap.notice).toBeNull()
   })
 
   it('shows that it waits, and stops showing it when it answers', async () => {

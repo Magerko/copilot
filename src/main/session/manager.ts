@@ -117,6 +117,7 @@ export class SessionManager {
   private requestedId: string | null = null
   private answeredAt = 0
   private pausedAt = 0
+  private said: string | null = null
   private auto = false
   private heldTimer: ReturnType<typeof setTimeout> | undefined
   /** Phrases being spoken now, known from their partials. */
@@ -462,12 +463,20 @@ export class SessionManager {
         this.d.log('duplicate_suppressed', { of: dec.of })
         break
       case 'ignore':
-        if (via === 'manual') this.snap.notice = dec.reason === 'nothing_to_answer' ? t('Пока нечего отвечать — вопрос не распознан') : null
+        if (via === 'manual') this.ownNotice(dec.reason === 'nothing_to_answer' ? t('Пока нечего отвечать — вопрос не распознан') : null)
         if (this.snap.state === 'partial_transcript') this.snap.state = this.snap.activeQuestion ? 'answer_ready' : 'listening'
         break
     }
     this.syncQuestions()
     this.d.emit()
+  }
+
+  /** A notice of somebody else's is neither replaced nor cleared: mine goes before it and leaves alone. */
+  private ownNotice(text: string | null): void {
+    const cur = this.snap.notice
+    const others = this.said && cur?.startsWith(this.said) ? cur.slice(this.said.length).trimStart() : cur
+    this.said = text
+    this.snap.notice = [text, others].filter(Boolean).join(' ') || null
   }
 
   private applyQuestion(q: QuestionEvent): void {
