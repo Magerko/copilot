@@ -604,6 +604,7 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   ],
   'Продолжить сверх лимита': ['Continue over the limit', 'Продовжити понад ліміт', '超出上限继续'],
   'Возможный вопрос': ['Possible question', 'Можливе питання', '可能的问题'],
+  'Новый вопрос': ['New question', 'Нове питання', '新问题'],
   'Это вопрос': ['It is a question', 'Це питання', '这是问题'],
   Нет: ['No', 'Ні', '否'],
   Вопрос: ['Question', 'Питання', '问题'],

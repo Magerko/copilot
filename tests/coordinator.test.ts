@@ -141,6 +141,103 @@ describe('QuestionCoordinator', () => {
     }
   })
 
+  describe('while an answer is being read', () => {
+    const GC = 'Как работает сборщик мусора в Java?'
+    const THREADS = 'Чем отличается процесс от потока?'
+    const STATEMENT = 'Мы сейчас используем микросервисную архитектуру в компании'
+    const say = (text: string, startMs: number, endMs: number) => ({ source: 'remote' as const, text, startMs, endMs })
+
+    function answered() {
+      const c = coord()
+      const d = c.onUtterance(say(GC, 0, 2000))
+      if (d.type !== 'new') throw new Error(d.type)
+      c.markAnswered(d.question.questionId, 1)
+      return c
+    }
+
+    it('speech after an answered question never rewrites it', () => {
+      const c = answered()
+      expect(c.onUtterance(say('Ну и вообще про память расскажите', 2500, 4000)).type).not.toBe('revise')
+      const d = c.onUtterance(say('А почему именно так?', 8000, 9000), true)
+      expect(d.type === 'candidate' && d.candidate).toMatchObject({ text: `${GC} → А почему именно так?`, held: true })
+      expect(c.active).toMatchObject({ text: GC, revision: 1 })
+    })
+
+    it('a follow-up after the reading time opens a new question that keeps the context', () => {
+      const c = answered()
+      const d = c.onUtterance(say('А почему именно так?', 25_000, 26_000))
+      expect(d.type === 'new' && d.question.text).toBe(`${GC} → А почему именно так?`)
+    })
+
+    it('a question that is not answered yet is still completed by the next phrase', () => {
+      const c = coord()
+      c.onUtterance(say(GC, 0, 2000))
+      expect(c.onUtterance(say('Какие бывают поколения?', 2500, 4000), true).type).toBe('revise')
+    })
+
+    it('a new question waits as a candidate and the answer key takes it', () => {
+      const c = answered()
+      expect(c.onUtterance(say(THREADS, 10_000, 12_000), true).type).toBe('candidate')
+      expect(c.active?.text).toBe(GC)
+      const m = c.manual('hotkey')
+      expect(m.type === 'new' && m.question.text).toBe(THREADS)
+      expect(c.candidates).toHaveLength(0)
+      expect(c.manual('hotkey').type).toBe('reanswer')
+    })
+
+    it('the rest of a waiting question joins it, and its repetition is a duplicate', () => {
+      const c = answered()
+      c.onUtterance(say(THREADS, 10_000, 12_000), true)
+      c.onUtterance(say('И какие бывают планировщики задач.', 13_000, 15_000), true)
+      c.onUtterance(say('А почему так?', 25_000, 26_000), true)
+      const text = `${THREADS} И какие бывают планировщики задач. → А почему так?`
+      expect(c.candidates.map((x) => x.text)).toEqual([text])
+      expect(c.onUtterance(say(text, 30_000, 33_000), true).type).toBe('duplicate')
+      const m = c.manual('hotkey')
+      expect(m.type === 'new' && m.question).toMatchObject({ text, startMs: 10_000, endMs: 26_000 })
+      expect(c.manual('hotkey').type).toBe('reanswer')
+    })
+
+    it('what was said after a waiting question does not hide it from the answer key', () => {
+      const c = answered()
+      c.onUtterance(say(STATEMENT, 5000, 7000), true)
+      c.onUtterance(say(THREADS, 10_000, 12_000), true)
+      c.onUtterance(say('У нас в команде много кода на потоках', 30_000, 32_000), true)
+      const m = c.manual('hotkey')
+      expect(m.type === 'new' && m.question.text).toBe(`${THREADS} У нас в команде много кода на потоках`)
+      expect(c.manual('hotkey').type).toBe('reanswer')
+      c.onUtterance(say('Что такое индекс в базе данных?', 50_000, 52_000), true)
+      c.onUtterance(say('У нас сейчас большая база', 56_000, 58_000), true)
+      const next = c.manual('hotkey')
+      expect(next.type === 'new' && next.question.text).toBe('Что такое индекс в базе данных? У нас сейчас большая база')
+    })
+
+    it('a dismissed question stays dismissed for the answer key', () => {
+      const c = answered()
+      c.onUtterance(say(THREADS, 10_000, 12_000), true)
+      c.dismissCandidate(c.candidates[0].questionId)
+      const m = c.manual('hotkey')
+      expect(m.type === 'reanswer' && m.question.text).toBe(GC)
+    })
+
+    it('confirming an older waiting question keeps the newer one waiting', () => {
+      const c = answered()
+      c.onUtterance(say(THREADS, 10_000, 12_000), true)
+      c.onUtterance(say('Что такое индекс в базе данных?', 20_000, 22_000), true)
+      c.confirmCandidate(c.candidates[0].questionId)
+      expect(c.active?.text).toBe(THREADS)
+      expect(c.candidates.map((x) => x.text)).toEqual(['Что такое индекс в базе данных?'])
+    })
+
+    it('a new question drops candidates heard before it', () => {
+      const c = coord()
+      c.onUtterance(say('чем занимались', 0, 1000))
+      expect(c.candidates).toHaveLength(1)
+      c.onUtterance(say(GC, 20_000, 22_000))
+      expect(c.candidates).toHaveLength(0)
+    })
+  })
+
   it('answer-now with nothing heard reports it instead of inventing a question', () => {
     expect(coord().manual('hotkey').type).toBe('ignore')
   })

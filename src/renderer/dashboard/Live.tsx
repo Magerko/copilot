@@ -144,11 +144,11 @@ export function Live({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
           {snap.candidates.map((c) => (
             <div key={c.questionId} className="banner warn row between">
               <span>
-                <span className="muted">{t('Возможный вопрос')}:</span> {c.text}
+                <span className="muted">{c.held ? t('Новый вопрос') : t('Возможный вопрос')}:</span> {c.text}
               </span>
               <span className="row">
                 <button className="btn sm" onClick={() => void api.session.confirm(c.questionId)}>
-                  {t('Это вопрос')}
+                  {c.held ? t('Ответить') : t('Это вопрос')}
                 </button>
                 <button className="btn sm ghost" onClick={() => void api.session.dismiss(c.questionId)}>
                   {t('Нет')}

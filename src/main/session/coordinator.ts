@@ -69,7 +69,8 @@ export class QuestionCoordinator {
     return !!this.activeQ && this.activeQ.questionId === questionId && this.activeQ.revision === revision
   }
 
-  onUtterance(u: Utterance): Decision {
+  /** `hold`: the user is reading an answer, so a new question waits as a candidate instead of replacing it. */
+  onUtterance(u: Utterance, hold = false): Decision {
     const text = u.text.trim()
     if (!text) return { type: 'ignore', reason: 'empty' }
     this.recent = this.recent.filter((r) => u.endMs - r.endMs < 60_000)
@@ -100,15 +101,36 @@ export class QuestionCoordinator {
         tracked.consumed = true
         return { type: 'duplicate', of: a.questionId }
       }
+    }
+    const waiting = this.pending.findLast((p) => p.held && p.u.source === u.source)
+    if (waiting) {
+      const gap = u.startMs - waiting.u.endMs
+      if (similarity(waiting.text, text) >= this.opts.dupThreshold && u.endMs - waiting.u.endMs < this.opts.dupWindowMs) {
+        tracked.consumed = true
+        return { type: 'duplicate', of: waiting.questionId }
+      }
+      // The rest of a question that waits belongs to it, not to the one being read.
+      const more = gap >= 0 && gap <= this.opts.continuationGapMs && kind !== 'unknown'
+      if (more || (kind === 'follow_up' && confidence === 'high' && gap <= this.opts.followUpWindowMs)) {
+        tracked.consumed = true
+        const full = `${waiting.text} ${more ? '' : '→ '}${text}`
+        return this.propose(full, { ...u, text: full, startMs: waiting.u.startMs }, mergeKind(waiting.kind, more ? kind : waiting.kind), true, waiting)
+      }
+    }
+    if (a && a.source === u.source) {
       const gap = u.startMs - a.endMs
       const tail = a.endMs === this.cutEndMs && Math.abs(gap) <= CLOCK_JITTER_MS
-      if (tail || (gap >= 0 && gap <= this.opts.continuationGapMs && kind !== 'unknown')) {
+      // Once answered, the question is final: merging later speech into it would wipe the answer being read.
+      const open = a.status !== 'answered'
+      if (open && (tail || (gap >= 0 && gap <= this.opts.continuationGapMs && kind !== 'unknown'))) {
         tracked.consumed = true
         return this.revise(a, `${a.text} ${text}`, u.endMs, mergeKind(a.kind, kind))
       }
       if (kind === 'follow_up' && confidence === 'high' && u.startMs - a.endMs <= this.opts.followUpWindowMs) {
+        const full = `${a.text} → ${text}`
+        if (!open) return this.ask(full, { ...u, text: full }, a.kind, tracked, hold)
         tracked.consumed = true
-        return this.revise(a, `${a.text} → ${text}`, u.endMs, a.kind)
+        return this.revise(a, full, u.endMs, a.kind)
       }
     }
 
@@ -119,16 +141,22 @@ export class QuestionCoordinator {
     }
 
     const askable = kind === 'question' || kind === 'coding_task' || kind === 'screen_reference' || kind === 'follow_up'
-    if (askable && confidence === 'high') {
-      tracked.consumed = true
-      return this.open(text, u, kind, 'auto')
-    }
-    if (askable) {
-      const c = { questionId: this.newId(), text, kind, reason: 'нет явных признаков вопроса', u }
-      this.pending = [...this.pending.slice(-2), c]
-      return { type: 'candidate', candidate: { questionId: c.questionId, text, kind, reason: c.reason } }
-    }
+    if (askable && confidence === 'high') return this.ask(text, u, kind, tracked, hold)
+    if (askable) return this.propose(text, u, kind, false)
     return { type: 'ignore', reason: kind }
+  }
+
+  private ask(text: string, u: Utterance, kind: UtteranceKind, tracked: Tracked, hold: boolean): Decision {
+    if (hold) return this.propose(text, u, kind, true)
+    tracked.consumed = true
+    return this.open(text, u, kind, 'auto')
+  }
+
+  private propose(text: string, u: Utterance, kind: UtteranceKind, held: boolean, prev?: Candidate): Decision {
+    const reason = held ? 'вы читаете ответ' : 'нет явных признаков вопроса'
+    const candidate: Candidate = { questionId: prev?.questionId ?? this.newId(), text, kind, reason, ...(held && { held }) }
+    this.pending = [...this.pending.filter((p) => p !== prev).slice(-2), { ...candidate, u }]
+    return { type: 'candidate', candidate }
   }
 
   /** «Ответить сейчас» — always available, even when auto-detection found nothing. */
@@ -142,15 +170,18 @@ export class QuestionCoordinator {
     // Anything heard before the active question is older than it, so it must not replace it.
     const floor = this.activeQ?.endMs ?? -1
     const fresh = this.recent.filter((r) => !r.consumed && r.endMs > floor)
-    const last = this.pending.at(-1)
+    const held = this.pending.findLast((p) => p.held && p.u.endMs > floor)
+    const last = held ?? this.pending.at(-1)
     if (last && last.u.endMs > floor && last.u.endMs >= (fresh.at(-1)?.endMs ?? 0)) return this.confirmCandidate(last.questionId, trigger)
     if (fresh.length) {
       const lastEnd = fresh[fresh.length - 1].endMs
-      const span = fresh.filter((r) => lastEnd - r.startMs <= 15_000).slice(-2)
+      const span = fresh.filter((r) => lastEnd - r.startMs <= 15_000 && (!held || r.endMs > held.u.endMs)).slice(-2)
       for (const r of span) r.consumed = true
-      const text = span.map((r) => r.text).join(' ')
-      const kind = classify(text).kind
-      return this.open(text, { source: span[span.length - 1].source, text, startMs: span[0].startMs, endMs: lastEnd }, kind === 'statement' ? 'question' : kind, trigger)
+      // A question that waited is not lost when something was said after it: I answer both.
+      const text = [...(held ? [held.text] : []), ...span.map((r) => r.text)].join(' ')
+      const kind = held?.kind ?? classify(text).kind
+      const startMs = held?.u.startMs ?? span[0].startMs
+      return this.open(text, { source: span[span.length - 1].source, text, startMs, endMs: lastEnd }, kind === 'statement' ? 'question' : kind, trigger)
     }
     if (this.activeQ) return { type: 'reanswer', question: this.activeQ }
     return { type: 'ignore', reason: 'nothing_to_answer' }
@@ -165,13 +196,20 @@ export class QuestionCoordinator {
     const c = this.pending.find((p) => p.questionId === id)
     if (!c) return { type: 'ignore', reason: 'no_candidate' }
     this.pending = this.pending.filter((p) => p !== c)
-    const tracked = this.recent.find((r) => r.startMs === c.u.startMs && r.source === c.u.source)
-    if (tracked) tracked.consumed = true
+    this.consume(c.u)
     return this.open(c.text, c.u, c.kind, trigger, c.questionId)
   }
 
   dismissCandidate(id: string): void {
-    this.pending = this.pending.filter((p) => p.questionId !== id)
+    const c = this.pending.find((p) => p.questionId === id)
+    // The answer key must not bring back a question the user has turned down.
+    if (c?.held) this.consume(c.u)
+    this.pending = this.pending.filter((p) => p !== c)
+  }
+
+  private consume(u: Utterance): void {
+    const tracked = this.recent.find((r) => r.startMs === u.startMs && r.source === u.source)
+    if (tracked) tracked.consumed = true
   }
 
   /** User corrected a misrecognized question. */
@@ -210,7 +248,8 @@ export class QuestionCoordinator {
     this.history.push(q)
     if (this.history.length > 200) this.history.shift()
     this.activeQ = q
-    this.pending = this.pending.filter((p) => similarity(p.text, text) < this.opts.dupThreshold)
+    // Candidates heard before this question are behind it now.
+    this.pending = this.pending.filter((p) => p.u.endMs > u.endMs && similarity(p.text, text) < this.opts.dupThreshold)
     return { type: 'new', question: q, superseded: prev }
   }
 

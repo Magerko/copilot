@@ -41,6 +41,7 @@ interface SetupOpts {
   history?: boolean
   autoAnswer?: boolean
   settleSpeech?: (sources: Source[]) => Promise<void>
+  now?: () => number
 }
 
 function setup(opts: SetupOpts = {}) {
@@ -85,7 +86,7 @@ function setup(opts: SetupOpts = {}) {
     // Default limits on purpose: maxConcurrent=2 is what exposed the abort/slot race.
     budget: new BudgetManager(settings.budget, {}, { now: Date.now, spentTodayBefore: () => 0 }),
     newId: () => `id${++n}`,
-    now: Date.now,
+    now: opts.now ?? Date.now,
     emit: () => {},
     log: () => {},
     settleSpeech: opts.settleSpeech
@@ -289,6 +290,114 @@ describe('answer-now during a phrase', () => {
     mgr.answerNow('deep', 'hotkey')
     expect(waits).toHaveLength(0)
     await until(() => mgr.snap.answers.deep?.status === 'done')
+  })
+})
+
+describe('answer on screen while the interviewer keeps talking', () => {
+  const GC = 'Как работает сборщик мусора в Java?'
+  const THREADS = 'Чем отличается процесс от потока?'
+  const done = (mgr: SessionManager) => mgr.snap.answers.say?.status === 'done' && mgr.snap.answers.points?.status === 'done'
+
+  it('keeps the answer and offers the new question when auto-answer is off, however long it is read', async () => {
+    let now = 1_000_000
+    const { mgr } = setup({ autoAnswer: false, settleSpeech: async () => {}, now: () => now })
+    mgr.start({ mode: 'live' })
+    heard(mgr, GC, 0, 2000)
+    mgr.answerNow('say', 'hotkey')
+    await until(() => done(mgr))
+    now += 600_000
+    heard(mgr, 'Ну и вообще про память расскажите подробнее', 2500, 4000)
+    heard(mgr, THREADS, 9000, 11_000)
+    expect(mgr.snap.answers.say?.text).toBe(`answer for ${GC}`)
+    expect(mgr.snap.activeQuestion).toMatchObject({ text: GC, revision: 1 })
+    expect(mgr.snap.candidates.at(-1)).toMatchObject({ text: THREADS, held: true })
+    expect(mgr.snap.state).toBe('answer_ready')
+    mgr.answerNow('say', 'hotkey')
+    await until(() => mgr.snap.answers.say?.text === `answer for ${THREADS}` && done(mgr))
+    expect(mgr.snap.candidates).toHaveLength(0)
+  })
+
+  it('a question that is only recognized does not hold the next one', () => {
+    const { mgr } = setup({ autoAnswer: false, settleSpeech: async () => {} })
+    mgr.start({ mode: 'live' })
+    heard(mgr, GC, 0, 2000)
+    heard(mgr, THREADS, 9000, 11_000)
+    expect(mgr.snap.activeQuestion?.text).toBe(THREADS)
+    expect(mgr.snap.state).toBe('question_confirmed')
+  })
+
+  it('with auto-answer holds a new question for 20 s, then answers on its own', async () => {
+    let now = 1_000_000
+    const { mgr, adapter } = setup({ now: () => now })
+    mgr.start({ mode: 'live' })
+    heard(mgr, GC, 0, 2000)
+    await until(() => done(mgr))
+    now += 19_999
+    heard(mgr, THREADS, 5000, 7000)
+    expect(mgr.snap.activeQuestion?.text).toBe(GC)
+    expect(mgr.snap.candidates).toHaveLength(1)
+    expect(adapter.calls).toHaveLength(2)
+    now += 1
+    heard(mgr, 'Что такое индекс в базе данных?', 40_000, 42_000)
+    await until(() => mgr.snap.answers.say?.text === 'answer for Что такое индекс в базе данных?')
+    expect(mgr.snap.candidates).toHaveLength(0)
+  })
+
+  it('with auto-answer a new question still replaces an answer that is only streaming or failed', async () => {
+    const { mgr } = setup({ delayMs: 30 })
+    mgr.start({ mode: 'live' })
+    heard(mgr, GC, 0, 2000)
+    await until(() => !!mgr.snap.answers.say?.text)
+    heard(mgr, THREADS, 9000, 11_000)
+    expect(mgr.snap.activeQuestion?.text).toBe(THREADS)
+
+    // Even when another answer was finished just before.
+    await until(() => done(mgr))
+    mgr.askTyped('Расскажите подробно про индексы в базе данных')
+    await until(() => !!mgr.snap.answers.say?.text)
+    expect(mgr.snap.answers.say?.status).toBe('streaming')
+    heard(mgr, GC, 60_000, 62_000)
+    expect(mgr.snap.activeQuestion?.text).toBe(GC)
+
+    const failing = setup({ failLocal: true })
+    failing.mgr.start({ mode: 'live' })
+    heard(failing.mgr, GC, 0, 2000)
+    await until(() => failing.mgr.snap.answers.say?.status === 'error')
+    heard(failing.mgr, THREADS, 9000, 11_000)
+    expect(failing.mgr.snap.activeQuestion?.text).toBe(THREADS)
+  })
+
+  it('a partial heard while reading gives the state back to the answer', async () => {
+    const { mgr } = setup()
+    const id = mgr.start({ mode: 'live' })
+    heard(mgr, GC, 0, 2000)
+    await until(() => done(mgr))
+    mgr.onSegment({ sessionId: id, segmentId: 'p', source: 'remote', startMs: 5000, endMs: 6000, text: 'Чем отличается', isFinal: false, lang: null })
+    expect(mgr.snap.state).toBe('partial_transcript')
+    heard(mgr, THREADS, 5000, 7000)
+    expect(mgr.snap.state).toBe('answer_ready')
+  })
+
+  it('the next question and a new session start without a hold', async () => {
+    for (const reset of [(m: SessionManager) => m.nextQuestion(), (m: SessionManager) => void m.start({ mode: 'live' })]) {
+      const { mgr } = setup({ autoAnswer: false, settleSpeech: async () => {} })
+      mgr.start({ mode: 'live' })
+      heard(mgr, GC, 0, 2000)
+      mgr.answerNow('say', 'hotkey')
+      await until(() => done(mgr))
+      reset(mgr)
+      heard(mgr, THREADS, 9000, 11_000)
+      expect(mgr.snap.activeQuestion?.text).toBe(THREADS)
+    }
+  })
+
+  it('a typed question replaces the answer at once', async () => {
+    const { mgr } = setup()
+    mgr.start({ mode: 'practice' })
+    mgr.askTyped(GC)
+    await until(() => done(mgr))
+    mgr.askTyped(THREADS)
+    expect(mgr.snap.activeQuestion?.text).toBe(THREADS)
   })
 })
 

@@ -97,6 +97,22 @@ export function Overlay() {
     .filter(Boolean)
     .slice(0, expanded ? 5 : 3)
 
+  // While an answer is on screen a new question waits below it instead of replacing it.
+  const next = q ? snap.candidates.findLast((c) => c.held) : snap.candidates.at(-1)
+  const candidate = next && (
+    <div className="ov-cand">
+      <span className="faint">{next.held ? t('Новый вопрос') : t('Возможный вопрос')}:</span> {next.text}
+      <span className="row" style={{ marginTop: 6 }}>
+        <button className="ov-link" onClick={() => void api.session.confirm(next.questionId)}>
+          {next.held ? t('Ответить') : t('Это вопрос')} {next.held && settings.shortcuts.answerNow && <kbd>{pretty(settings.shortcuts.answerNow)}</kbd>}
+        </button>
+        <button className="ov-link faint" onClick={() => void api.session.dismiss(next.questionId)}>
+          {t('Нет')}
+        </button>
+      </span>
+    </div>
+  )
+
   const toggleExpand = async () => {
     await api.overlay.expand(!expanded)
     await api.overlay.fit(expanded ? 230 : 560)
@@ -153,19 +169,7 @@ export function Overlay() {
             </div>
           )}
 
-          {snap.candidates.length > 0 && !q && (
-            <div className="ov-cand">
-              <span className="faint">{t('Возможный вопрос')}:</span> {snap.candidates[snap.candidates.length - 1].text}
-              <span className="row" style={{ marginTop: 6 }}>
-                <button className="ov-link" onClick={() => void api.session.confirm(snap.candidates[snap.candidates.length - 1].questionId)}>
-                  {t('Это вопрос')}
-                </button>
-                <button className="ov-link faint" onClick={() => void api.session.dismiss(snap.candidates[snap.candidates.length - 1].questionId)}>
-                  {t('Нет')}
-                </button>
-              </span>
-            </div>
-          )}
+          {!q && candidate}
 
           {tab === 'answer' || !expanded ? (
             <>
@@ -209,6 +213,7 @@ export function Overlay() {
                 </div>
               )}
               {snap.notice && <div className="ov-note">{snap.notice}</div>}
+              {q && candidate}
               {!q && !live && !snap.candidates.length && snap.sessionId && (
                 <div className="faint ov-hint">
                   {t('Жду вопрос.')} <kbd>{pretty(settings.shortcuts.answerNow)}</kbd> {t('— ответить сразу.')}

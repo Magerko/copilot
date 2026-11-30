@@ -265,6 +265,8 @@ export interface Candidate {
   text: string
   kind: UtteranceKind
   reason: string
+  /** A clear question that waits because the user is reading an answer. */
+  held?: boolean
 }
 
 export interface SessionCost {
