@@ -43,10 +43,13 @@ import { AsrManager } from './asr/manager'
 import { checkEnvironment, checkServer, systemPreflightDeps, type EnvFacts } from './asr/preflight'
 import { SileroGate } from './asr/silero'
 import { BudgetManager } from './budget/budget'
-import { extractText } from './context/importers'
+import { extractInProcess } from './context/import-host'
+import { readDocument } from './context/importers'
+import { stopImports } from './context/isolate'
 import { chunkText } from './context/retrieval'
 import { runDiagnostics } from './diagnostics'
 import { exportSession } from './export'
+import { forbiddenSwitch, ignoreDevServer } from './lockdown'
 import { buildReport } from './report'
 import { ensureMicrophone, mediaAccess, openPrivacyPane, screenSources } from './media/permissions'
 import { checkEndpoint, NetGuard } from './net/guard'
@@ -64,6 +67,9 @@ import { SettingsStore } from './storage/settings'
 import { appIcon, trayTemplateIcon } from './util/png'
 import { createDashboard, createOverlay, createPicker, displayProtectionSupported, sanitizeBounds } from './windows/windows'
 
+// Chromium opens the debugging port only after this script has run, so leaving here means it never opens.
+if (forbiddenSwitch(app, __COPILOT_QA__)) process.exit(1)
+ignoreDevServer(app, process.env)
 app.setAppUserModelId('app.copilot')
 // I keep runtime data outside OneDrive/Cyrillic paths: whisper.cpp opens model files with ANSI APIs.
 // The app was renamed kairos-m → copilot; I move the old data folder once so settings and models carry over.
@@ -775,8 +781,7 @@ function registerIpc(): void {
     })
     if (r.canceled || !r.filePaths[0]) return null
     const path = r.filePaths[0]
-    const text = await extractText(path)
-    if (!text.trim()) throw new Error(t('В документе не найден текст (возможно, это скан — нужен OCR)'))
+    const { text, warning } = await readDocument(path, extractInProcess)
     const pieces = chunkText(text)
     const docId = randomUUID()
     const name = path.split(/[\\/]/).pop()!
@@ -785,7 +790,7 @@ function registerIpc(): void {
       pieces.map((p) => ({ id: randomUUID(), section: p.section, text: p.text }))
     )
     sessionMgr.reloadKnowledge()
-    return { name, chunks: pieces.length, chars: text.length }
+    return { name, chunks: pieces.length, chars: text.length, warning }
   })
   handle('km:knowledge:addText', (profileId: string, kind: 'cv' | 'jd' | 'notes', name: string, text: string) => {
     const pieces = chunkText(text)
@@ -991,6 +996,7 @@ app.on('activate', () => {
 })
 app.on('before-quit', () => {
   systemAudio.stopAll()
+  stopImports()
   quitting = true
   sessionMgr?.stop()
   asr?.stop()

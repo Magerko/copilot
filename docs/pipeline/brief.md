@@ -68,13 +68,14 @@ npm run build               # сборка в out/
 npx electron .              # запуск собранного out/ (то, на чём проверялся слайс)
 npm run dist:dir            # распакованная сборка: release/win-unpacked/Kairos M.exe
 npm run dist                # NSIS-установщик в release/
+npm run dist:qa             # то же с открытым портом отладки, в release-qa/ (для приёмки, не публиковать)
 npm run icon                # пересоздать resources/icon.ico|png
 ```
 
 - Данные: `%APPDATA%/kairos-m` (settings.json, providers.json, secrets.bin под DPAPI, kairos.db, asr/, ocr/).
 - ASR ставится из приложения (Онбординг → «Распознавание» или Настройки → «Речь и звук»): whisper.cpp b5454 + модель с проверкой SHA256.
 - Локальный путь без ключей: Ollama на `127.0.0.1:11434` + любая instruct-модель (проверено на `qwen2.5:14b-instruct-q5_K_M`).
-- Отладка UI: `npx electron . --remote-debugging-port=9333` → страницы index/overlay/picker доступны по CDP.
+- Отладка UI: `npx electron . --remote-debugging-port=9333` → страницы index/overlay/picker доступны по CDP. Выпускная сборка с этим портом не запускается; упакованную программу прогоняет сборка `npm run dist:qa` (вся разница с выпускной — константа `__COPILOT_QA__` и метка в package.json).
 
 Замеры слайса (эта машина, CPU-профиль whisper base, Ollama qwen2.5 14B на RTX 5070 Ti):
 - текстовый вопрос → первый токен 0.36–0.43 с, Say it + тезисы ≈ 3 с;

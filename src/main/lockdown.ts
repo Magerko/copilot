@@ -1,0 +1,29 @@
+/** With any of these Chromium hands the windows, and through them history and the microphone, to another program. */
+export const DEBUG_SWITCHES = ['remote-debugging-port', 'remote-debugging-pipe', 'remote-allow-origins'] as const
+
+/** These start a foreign program in place of a child process, so it talks to the app as if it were the app's own window. */
+export const LAUNCHER_SWITCHES = ['browser-subprocess-path', 'renderer-cmd-prefix', 'utility-cmd-prefix', 'gpu-launcher'] as const
+
+export interface LockdownHost {
+  getAppPath(): string
+  commandLine: { hasSwitch(name: string): boolean }
+}
+
+/**
+ * I look at where the code was loaded from instead of app.isPackaged, which only checks the name of the .exe: a copy
+ * renamed to electron.exe would count as development.
+ */
+function released(host: LockdownHost): boolean {
+  return host.getAppPath().endsWith('.asar')
+}
+
+/** The command-line switch a released app must not start with. */
+export function forbiddenSwitch(host: LockdownHost, qa: boolean): string | null {
+  if (!released(host)) return null
+  return [...(qa ? [] : DEBUG_SWITCHES), ...LAUNCHER_SWITCHES].find((name) => host.commandLine.hasSwitch(name)) ?? null
+}
+
+/** electron-vite names its dev server in this variable; a released app would load any page from it, with the preload. */
+export function ignoreDevServer(host: LockdownHost, env: NodeJS.ProcessEnv): void {
+  if (released(host)) delete env.ELECTRON_RENDERER_URL
+}

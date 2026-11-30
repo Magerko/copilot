@@ -32,6 +32,8 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
   const [draft, setDraft] = useState<Profile | null>(null)
   const [docs, reloadDocs] = useAsync(() => (active ? api.knowledge.list(active.id) : Promise.resolve([])), [active?.id])
   const [err, setErr] = useState<string | null>(null)
+  const [warn, setWarn] = useState<string | null>(null)
+  const [importing, setImporting] = useState(false)
   const [paste, setPaste] = useState<{ kind: KnowledgeDoc['kind']; text: string } | null>(null)
   const [saved, setSaved] = useState(false)
 
@@ -50,11 +52,16 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
 
   const importDoc = async (kind: KnowledgeDoc['kind']) => {
     setErr(null)
+    setWarn(null)
+    setImporting(true)
     try {
-      await api.knowledge.import(draft.id, kind)
+      const r = await api.knowledge.import(draft.id, kind)
+      setWarn(r?.warning ?? null)
       reloadDocs()
     } catch (e) {
       setErr((e as Error).message)
+    } finally {
+      setImporting(false)
     }
   }
 
@@ -153,7 +160,7 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
           <h2>{t('Документы профиля')}</h2>
           <div className="row">
             {(['cv', 'jd', 'notes'] as const).map((k) => (
-              <button key={k} className="btn sm" onClick={() => void importDoc(k)}>
+              <button key={k} className="btn sm" disabled={importing} onClick={() => void importDoc(k)}>
                 {t('+ {v} (файл)', { v: t(KIND_LABEL[k]) })}
               </button>
             ))}
@@ -166,6 +173,7 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
           {t('PDF, DOCX, TXT, MD. Текст извлекается и индексируется на этом компьютере. В ответ попадают только подходящие к вопросу фрагменты.')}
         </div>
         <ErrorText text={err} />
+        {warn && <div className="banner warn small">{warn}</div>}
         {paste && (
           <div className="col">
             <div className="row">

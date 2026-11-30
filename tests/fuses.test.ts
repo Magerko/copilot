@@ -21,7 +21,8 @@ describe('electron fuses', () => {
     expect(files.length).toBeGreaterThan(20)
     for (const f of files) {
       const code = readFileSync(join(ROOT, 'src/main', f), 'utf8')
-      expect(code, f).not.toMatch(/ELECTRON_RUN_AS_NODE|process\.execPath|\bfork\(/)
+      // A utility process is not affected by the RunAsNode fuse.
+      expect(code.replaceAll('utilityProcess.fork(', ''), f).not.toMatch(/ELECTRON_RUN_AS_NODE|process\.execPath|\bfork\(/)
     }
   })
 })
