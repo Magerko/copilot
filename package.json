@@ -74,6 +74,12 @@
     "win": {
       "executableName": "Copilot",
       "icon": "resources/icon.ico",
+      "files": [
+        "out/**",
+        "package.json",
+        "!node_modules/onnxruntime-node/bin/napi-v6/{darwin,linux}/**",
+        "!node_modules/onnxruntime-node/bin/napi-v6/win32/arm64/**"
+      ],
       "extraResources": [
         {
           "from": "resources/bin/loopback.exe",
