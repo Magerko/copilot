@@ -186,7 +186,9 @@ function ShortcutsTab({ ctx }: { ctx: Ctx }) {
   return (
     <Section title={t('Глобальные горячие клавиши')}>
       <div className="small muted">
-        {t('Работают из любой программы (IDE, Zoom, OBS) и не перехватывают остальной ввод. Нажмите «Изменить», затем сочетание с Ctrl/Alt/Shift.')}
+        {isMac
+          ? t('Работают из любой программы (IDE, Zoom, OBS) и не перехватывают остальной ввод. Нажмите «Изменить», затем сочетание с ⌃, ⌥, ⇧ или ⌘.')
+          : t('Работают из любой программы (IDE, Zoom, OBS) и не перехватывают остальной ввод. Нажмите «Изменить», затем сочетание с Ctrl/Alt/Shift.')}
       </div>
       {recError && <div className="banner warn small">{recError}</div>}
       {conflicts && <div className={`banner small ${conflicts.ok ? 'ok' : 'warn'}`}>{conflicts.detail}</div>}
