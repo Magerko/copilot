@@ -1,6 +1,8 @@
-import { tk } from '@shared/i18n'
-import type { EndOfSpeech, Source } from '@shared/types'
+import { t, tk, tMsg } from '@shared/i18n'
+import { LOOPBACK_REASON, SYSTEM_FALLBACK } from '@shared/loopback'
+import type { EndOfSpeech, HelperFailure, LoopbackFailure, Source } from '@shared/types'
 import { api, km } from './api'
+import { RemotePolicy } from './remotePolicy'
 
 const RATE = 16000
 const FRAME = 320 // 20 ms
@@ -148,10 +150,29 @@ interface AudioCapture {
   stop: () => Promise<void>
 }
 
+interface Ended {
+  why: string
+  failed: LoopbackFailure | null
+}
+
+type OnFrame = (frame: Float32Array) => void
+type OnEnded = (why: string, failed: LoopbackFailure | null) => void
+
 interface Channel extends AudioCapture {
   vad: Vad
   levelTimer: number
+  openedAt: number
+  /** Set when the stream dies, possibly while open() is still finishing. */
+  fate: { ended: Ended | null }
 }
+
+class LoopbackStartError extends Error {
+  constructor(readonly failed: LoopbackFailure) {
+    super(LOOPBACK_REASON[failed])
+  }
+}
+
+class CancelledError extends Error {}
 
 export interface CaptureOptions {
   sessionId: string
@@ -164,6 +185,7 @@ export interface CaptureOptions {
 
 export class CaptureController {
   private channels: Partial<Record<Source, Channel>> = {}
+  private remote = new RemotePolicy(null)
   private opts: CaptureOptions | null = null
   private restarts: Record<Source, number> = { user: 0, remote: 0 }
   private reopening = new Set<Source>()
@@ -172,22 +194,32 @@ export class CaptureController {
   private outputSig: string | null = null
   private onDeviceChange = () => void this.handleDeviceChange().catch(() => {})
 
+  // Opening and closing take seconds when the helper hangs, so I let every command take effect at once and bump
+  // captureVersion; code that wakes up later with an old version must leave the state alone.
   async start(opts: CaptureOptions): Promise<void> {
-    await this.stop()
+    const closed = this.stop()
+    const version = this.captureVersion
     this.opts = opts
+    await closed
+    if (version !== this.captureVersion) return
     this.active = true
     this.restarts = { user: 0, remote: 0 }
+    this.remote = new RemotePolicy(opts.systemDeviceId)
     if (opts.captureMic) await this.open('user')
     else km.sendAudioStatus({ source: 'user', state: 'off', k: tk('выключен в настройках') })
+    if (version !== this.captureVersion) return
     if (opts.captureSystem) await this.open('remote')
     else km.sendAudioStatus({ source: 'remote', state: 'off', k: tk('выключен в настройках') })
-    if (this.opts === opts) navigator.mediaDevices.addEventListener('devicechange', this.onDeviceChange)
+    if (version === this.captureVersion) navigator.mediaDevices.addEventListener('devicechange', this.onDeviceChange)
   }
 
   async pause(): Promise<void> {
     const o = this.opts
-    await this.stop()
+    const closed = this.stop()
+    const version = this.captureVersion
     this.opts = o
+    await closed
+    if (version !== this.captureVersion) return
     km.sendAudioStatus({ source: 'user', state: 'off', k: tk('пауза') })
     km.sendAudioStatus({ source: 'remote', state: 'off', k: tk('пауза') })
   }
@@ -199,15 +231,18 @@ export class CaptureController {
   async stop(): Promise<void> {
     this.active = false
     this.captureVersion++
-    navigator.mediaDevices.removeEventListener('devicechange', this.onDeviceChange)
-    for (const src of Object.keys(this.channels) as Source[]) await this.close(src, true)
     this.opts = null
+    this.reopening = new Set()
+    navigator.mediaDevices.removeEventListener('devicechange', this.onDeviceChange)
+    await Promise.all((Object.keys(this.channels) as Source[]).map((src) => this.close(src, true)))
   }
 
   private async open(source: Source): Promise<void> {
     const o = this.opts
     if (!o || !this.active) return
     const version = this.captureVersion
+    const policy = this.remote
+    const cancelled = () => version !== this.captureVersion
     try {
       const send = (u: Utterance, final: boolean) =>
         km.sendAudio({
@@ -226,32 +261,53 @@ export class CaptureController {
         vadConfig(o.endOfSpeech)
       )
       let level = 0
-      const capture = await openAudio(
-        source,
-        source === 'user' ? o.micDeviceId : o.systemDeviceId,
-        (frame) => {
-          level = Math.max(level * 0.85, vad.push(frame, Date.now()))
-        },
-        (why) => void this.reopen(source, why)
-      )
-      if (version !== this.captureVersion) {
+      const onFrame: OnFrame = (frame) => {
+        level = Math.max(level * 0.85, vad.push(frame, Date.now()))
+      }
+      const fate: Channel['fate'] = { ended: null }
+      const onEnded: OnEnded = (why, failed) => {
+        if (fate.ended) return
+        fate.ended = { why, failed }
+        if (this.channels[source]?.fate === fate) void this.recover(source)
+      }
+      const capture = source === 'user' ? await openStream('user', o.micDeviceId, onFrame, onEnded) : await openRemote(policy, onFrame, onEnded, cancelled)
+      if (cancelled()) {
         await capture.stop()
         return
       }
       const levelTimer = window.setInterval(() => km.sendLevel({ source, rms: level }), 100)
-      this.channels[source] = { ...capture, vad, levelTimer }
+      this.channels[source] = { ...capture, vad, levelTimer, openedAt: Date.now(), fate }
       this.restarts[source] = 0
-      if (source === 'remote' && !o.systemDeviceId) this.outputSig = outputSignature(await navigator.mediaDevices.enumerateDevices())
-      km.sendAudioStatus({ source, state: 'ok', k: capture.label })
+      if (source === 'remote' && !policy.viaHelper) {
+        const sig = outputSignature(await navigator.mediaDevices.enumerateDevices())
+        if (cancelled()) return
+        this.outputSig = sig
+      }
+      if (fate.ended) void this.recover(source)
+      else if (source === 'remote' && policy.fallback)
+        km.sendAudioStatus({ source, state: 'warn', k: SYSTEM_FALLBACK, v: { why: LOOPBACK_REASON[policy.fallback] } })
+      else km.sendAudioStatus({ source, state: 'ok', k: capture.label })
     } catch (e) {
+      if (cancelled()) return
       const msg = e instanceof Error ? e.message : String(e)
       km.sendAudioStatus({
         source,
         state: 'error',
-        k: source === 'user' ? tk('микрофон недоступен: {msg}. Выберите другое устройство в настройках') : tk('звук собеседника недоступен: {msg}'),
-        v: { msg }
+        ...(source === 'user' ? { k: tk('микрофон недоступен: {msg}. Выберите другое устройство в настройках'), v: { msg } } : remoteError(policy, msg))
       })
     }
+  }
+
+  /** The stream in this channel has died by itself. */
+  private async recover(source: Source): Promise<void> {
+    const ch = this.channels[source]
+    if (!this.active || !ch?.fate.ended || this.reopening.has(source)) return
+    const { why, failed } = ch.fate.ended
+    const next = source === 'user' ? 'reopen' : this.remote.ended(failed, Date.now() - ch.openedAt)
+    if (next === 'error') {
+      km.sendAudioStatus({ source, state: 'error', k: tk('звук собеседника недоступен: {msg}'), v: { msg: why } })
+      await this.close(source, true)
+    } else await this.reopen(source, next === 'fallback' ? null : why)
   }
 
   private async close(source: Source, flush: boolean): Promise<void> {
@@ -265,17 +321,22 @@ export class CaptureController {
     km.sendLevel({ source, rms: 0 })
   }
 
-  private async reopen(source: Source, why: string): Promise<void> {
+  private async reopen(source: Source, why: string | null): Promise<void> {
     if (!this.opts || !this.active || this.reopening.has(source) || this.restarts[source]++ > 5) return
     const version = this.captureVersion
-    this.reopening.add(source)
+    const reopening = this.reopening
+    reopening.add(source)
     try {
       await this.close(source, true)
-      km.sendAudioStatus({ source, state: 'warn', k: tk('{why} — переподключаюсь…'), v: { why } })
-      await new Promise((r) => setTimeout(r, 500))
+      if (version !== this.captureVersion) return
+      if (why) {
+        km.sendAudioStatus({ source, state: 'warn', k: tk('{why} — переподключаюсь…'), v: { why } })
+        await new Promise((r) => setTimeout(r, 500))
+      }
       if (version === this.captureVersion) await this.open(source)
     } finally {
-      this.reopening.delete(source)
+      reopening.delete(source)
+      if (version === this.captureVersion) void this.recover(source)
     }
   }
 
@@ -290,11 +351,13 @@ export class CaptureController {
       if (gone || !this.opts.micDeviceId) await this.reopen('user', tk('смена микрофона'))
     }
     if (!this.opts || version !== this.captureVersion) return
-    const systemDeviceId = this.opts.systemDeviceId
-    if (this.opts.captureSystem && systemDeviceId) {
+    const policy = this.remote
+    if (this.opts.captureSystem && policy.viaHelper) {
+      // A list that fails says nothing about the device, so it changes nothing here.
       const outputs = await api.systemAudio.devices()
-      if (!this.opts || version !== this.captureVersion) return
-      const present = outputs.some((d) => d.id === systemDeviceId)
+      if (!this.opts || version !== this.captureVersion || !policy.viaHelper) return
+      const present = outputs.some((d) => d.id === policy.deviceId)
+      policy.devicePresent(present)
       if (present !== !!this.channels.remote) await this.reopen('remote', present ? tk('устройство подключено') : tk('устройство отключено'))
     } else if (this.channels.remote) {
       const sig = outputSignature(devices)
@@ -313,34 +376,52 @@ function outputSignature(devices: MediaDeviceInfo[]): string {
     .join(',')}`
 }
 
-async function openAudio(
-  source: Source,
-  deviceId: string | null,
-  onFrame: (frame: Float32Array) => void,
-  onEnded: (why: string) => void
-): Promise<AudioCapture> {
-  if (source === 'remote' && deviceId) {
-    const token = crypto.randomUUID()
-    const unsubscribe = km.onSystemAudio((message) => {
-      if (message.token !== token) return
-      if (message.error) onEnded(message.error)
-      else if (message.pcm) onFrame(new Float32Array(message.pcm))
-    })
+function remoteError(policy: RemotePolicy, msg: string): { k: string; v: Record<string, string> } {
+  return policy.fallback
+    ? { k: tk('звук собеседника недоступен: {why}, а весь звук Windows захватить не удалось: {msg}'), v: { why: LOOPBACK_REASON[policy.fallback], msg } }
+    : { k: tk('звук собеседника недоступен: {msg}'), v: { msg } }
+}
+
+/** The selected device through the helper, or all Windows audio when none is selected or the helper does not work. */
+async function openRemote(policy: RemotePolicy, onFrame: OnFrame, onEnded: OnEnded, cancelled: () => boolean): Promise<AudioCapture> {
+  if (policy.viaHelper) {
     try {
-      const { label } = await api.systemAudio.start(token, deviceId)
-      return {
-        deviceId,
-        label,
-        stop: async () => {
-          unsubscribe()
-          await api.systemAudio.stop(token)
-        }
-      }
+      const capture = await openHelper(policy.deviceId!, onFrame, onEnded)
+      policy.helperOpened()
+      return capture
     } catch (e) {
-      unsubscribe()
-      throw e
+      if (cancelled()) throw new CancelledError()
+      if (policy.startFailed(e instanceof LoopbackStartError ? e.failed : null) === 'error') throw e
     }
   }
+  return openStream('remote', null, onFrame, onEnded)
+}
+
+async function openHelper(deviceId: string, onFrame: OnFrame, onEnded: OnEnded): Promise<AudioCapture> {
+  const token = crypto.randomUUID()
+  const unsubscribe = km.onSystemAudio((message) => {
+    if (message.token !== token) return
+    if (message.failed) onEnded(LOOPBACK_REASON[message.failed], message.failed)
+    else if (message.pcm) onFrame(new Float32Array(message.pcm))
+  })
+  try {
+    const started = await api.systemAudio.start(token, deviceId)
+    if ('failed' in started) throw new LoopbackStartError(started.failed)
+    return {
+      deviceId,
+      label: started.label,
+      stop: async () => {
+        unsubscribe()
+        await api.systemAudio.stop(token)
+      }
+    }
+  } catch (e) {
+    unsubscribe()
+    throw e
+  }
+}
+
+async function openStream(source: Source, deviceId: string | null, onFrame: OnFrame, onEnded: OnEnded): Promise<AudioCapture> {
   const stream =
     source === 'user'
       ? await navigator.mediaDevices.getUserMedia({
@@ -366,7 +447,7 @@ async function openAudio(
     const node = new AudioWorkletNode(ctx, 'km-pcm')
     ctx.createMediaStreamSource(stream).connect(node)
     node.port.onmessage = (e: MessageEvent<Float32Array>) => onFrame(e.data)
-    for (const track of stream.getAudioTracks()) track.addEventListener('ended', () => onEnded(tk('устройство отключено')))
+    for (const track of stream.getAudioTracks()) track.addEventListener('ended', () => onEnded(tk('устройство отключено'), null))
     return {
       deviceId: stream.getAudioTracks()[0]?.getSettings().deviceId ?? null,
       label: source === 'remote' ? tk('звук вывода по умолчанию (loopback)') : stream.getAudioTracks()[0]?.label || tk('микрофон'),
@@ -383,28 +464,39 @@ async function openAudio(
   }
 }
 
-/** The probe opens exactly the same capture backend as a live session. */
-export async function probeLevel(source: Source, deviceId: string | null, ms = 4000, onLevel?: (v: number) => void): Promise<number> {
+export interface ProbeResult {
+  max: number
+  /** Set when all Windows audio was probed instead of the selected device. */
+  fallback: HelperFailure | null
+}
+
+/** The probe opens exactly the same capture backend as a live session, with the same fallback. */
+export async function probeLevel(source: Source, deviceId: string | null, ms = 4000, onLevel?: (v: number) => void): Promise<ProbeResult> {
   let max = 0
   let failure: string | null = null
-  const capture = await openAudio(
-    source,
-    deviceId,
-    (frame) => {
-      let sum = 0
-      for (const sample of frame) sum += sample * sample
-      const rms = Math.sqrt(sum / frame.length)
-      max = Math.max(max, rms)
-      onLevel?.(rms)
-    },
-    (why) => {
-      failure = why
+  const onFrame: OnFrame = (frame) => {
+    let sum = 0
+    for (const sample of frame) sum += sample * sample
+    const rms = Math.sqrt(sum / frame.length)
+    max = Math.max(max, rms)
+    onLevel?.(rms)
+  }
+  const onEnded: OnEnded = (why) => {
+    failure = why
+  }
+  const policy = new RemotePolicy(source === 'remote' ? deviceId : null)
+  const capture = await (source === 'user' ? openStream('user', deviceId, onFrame, onEnded) : openRemote(policy, onFrame, onEnded, () => false)).catch(
+    (e: unknown) => {
+      const msg = e instanceof Error ? e.message : String(e)
+      if (source === 'user') throw e
+      const { k, v } = remoteError(policy, msg)
+      throw new Error(tMsg(k, v))
     }
   )
   try {
     await new Promise((resolve) => setTimeout(resolve, ms))
-    if (failure) throw new Error(failure)
-    return max
+    if (failure) throw new Error(t(failure))
+    return { max, fallback: policy.fallback }
   } finally {
     await capture.stop()
   }

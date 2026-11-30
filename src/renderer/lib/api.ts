@@ -19,7 +19,8 @@ import type {
   ShortcutAction,
   ShortcutResult,
   PlaybackDevice,
-  SystemAudioMessage
+  SystemAudioMessage,
+  SystemAudioStart
 } from '@shared/types'
 
 interface Bridge {
@@ -82,7 +83,7 @@ export const api = {
   setShortcut: (action: ShortcutAction, accel: string) => call<ShortcutResult>('km:shortcut:set', action, accel),
   systemAudio: {
     devices: () => call<PlaybackDevice[]>('km:system-audio:devices'),
-    start: (token: string, deviceId: string) => call<{ label: string }>('km:system-audio:start', token, deviceId),
+    start: (token: string, deviceId: string) => call<SystemAudioStart>('km:system-audio:start', token, deviceId),
     stop: (token: string) => call<void>('km:system-audio:stop', token)
   },
   providers: {

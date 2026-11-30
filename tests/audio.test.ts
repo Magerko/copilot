@@ -136,11 +136,11 @@ describe('remote playback device', () => {
   })
 
   it('reports an unavailable output without falling back to a microphone or default output', async () => {
-    vi.mocked(api.systemAudio.start).mockRejectedValue(new Error('Playback device unavailable'))
+    vi.mocked(api.systemAudio.start).mockResolvedValue({ failed: 'device' })
     const capture = new CaptureController()
     await capture.start({ ...opts, systemDeviceId: 'missing-output' })
     expect(km.sendAudioStatus).toHaveBeenCalledWith(expect.objectContaining({ source: 'remote', state: 'error' }))
-    await expect(probeLevel('remote', 'missing-output', 0)).rejects.toThrow('Playback device unavailable')
+    await expect(probeLevel('remote', 'missing-output', 0)).rejects.toThrow('the selected playback device is unavailable')
     expect(media.getUserMedia).not.toHaveBeenCalled()
     expect(media.getDisplayMedia).not.toHaveBeenCalled()
     await capture.stop()
@@ -154,7 +154,7 @@ describe('remote playback device', () => {
     await vi.advanceTimersByTimeAsync(500)
     expect(api.systemAudio.start).toHaveBeenCalledTimes(1)
     vi.mocked(api.systemAudio.devices).mockResolvedValue([])
-    vi.mocked(api.systemAudio.start).mockRejectedValueOnce(new Error('Playback device unavailable'))
+    vi.mocked(api.systemAudio.start).mockResolvedValueOnce({ failed: 'device' })
     devicechange()
     await vi.advanceTimersByTimeAsync(500)
     expect(api.systemAudio.stop).toHaveBeenCalledOnce()
