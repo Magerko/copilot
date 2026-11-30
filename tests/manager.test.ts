@@ -1055,6 +1055,36 @@ describe('SessionManager', () => {
   })
 })
 
+describe('SessionManager stop listeners', () => {
+  it('run on stop, on panic and when start() replaces a running session, but not for a stop with no session', () => {
+    const { mgr } = setup()
+    const cb = vi.fn()
+    mgr.onStop(cb)
+    mgr.stop()
+    expect(cb).not.toHaveBeenCalled()
+    mgr.start({ mode: 'live' })
+    mgr.stop()
+    expect(cb).toHaveBeenCalledTimes(1)
+    mgr.start({ mode: 'live' })
+    mgr.panic()
+    expect(cb).toHaveBeenCalledTimes(2)
+    mgr.start({ mode: 'live' })
+    mgr.start({ mode: 'live' })
+    expect(cb).toHaveBeenCalledTimes(3)
+  })
+
+  it('continuePrevious leaves its own notice and drops the warning of the session it replaced', () => {
+    const { mgr } = setup()
+    mgr.onStop(() => {
+      if (mgr.snap.notice === 'warning') mgr.notice(null)
+    })
+    mgr.start({ mode: 'live' })
+    mgr.notice('warning')
+    mgr.continuePrevious([], 'live')
+    expect(mgr.snap.notice).toBe(t('Продолжена прошлая сессия — контекст восстановлен.'))
+  })
+})
+
 describe('status texts after a language switch', () => {
   afterEach(() => setLang('en'))
 
