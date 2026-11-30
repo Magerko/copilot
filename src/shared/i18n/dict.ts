@@ -753,6 +753,7 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   'Настройка заняла {v} мин.': ['Setup took {v} min.', 'Налаштування зайняло {v} хв.', '设置用时 {v} 分钟。'],
   Готово: ['Done', 'Готово', '完成'],
   'HR / поведенческое': ['HR / behavioral', 'HR / поведінкове', 'HR / 行为面试'],
+  'QA / тестирование': ['QA / testing', 'QA / тестування', 'QA / 测试'],
   'Coding-интервью': ['Coding interview', 'Coding-інтерв’ю', '编程面试'],
   'Рабочая встреча': ['Work meeting', 'Робоча зустріч', '工作会议'],
   'Максимально коротко': ['As short as possible', 'Максимально коротко', '尽量简短'],
