@@ -1,24 +1,22 @@
 name: Release (macOS)
 
-# Builds the macOS .dmg on a macos runner.
-# - "Run workflow" (workflow_dispatch): pick the branch that carries the mac build config (currently `macos`).
-#   The .dmg is uploaded as a downloadable artifact — handy for testing before macos is merged into main.
-# - push of a v* tag: also attaches the .dmg to the matching GitHub Release (use once macos is merged into main).
-# The tag trigger is off until a mac build config (dist:mac) lands in main: on main this job can only fail, and its
-# `gh release edit --notes` would overwrite the Windows release notes. Re-enable with:
-#   push:
-#     tags: ['v*']
+# "Run workflow" on a branch or a tag builds the .dmg on a macOS runner and uploads it with its SHA-256 as an artifact.
+# It never touches releases: the file is attached to one by hand.
 on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
+    # Apple Silicon. onnxruntime-node ships no Intel binary, so neither do I.
     runs-on: macos-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
@@ -26,43 +24,58 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - name: Build .dmg
-        run: npm run dist:mac
-      - name: Upload artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - run: npm run dist:mac
+      - name: Check the signature, the permission texts and the native modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=release/mac-arm64/Copilot.app
+          codesign --verify --deep --strict --verbose=2 "$app"
+          # Captured first: under pipefail, grep -q closing the pipe early would fail the step.
+          signature=$(codesign --display --verbose=2 "$app" 2>&1)
+          echo "$signature"
+          grep -q 'Signature=adhoc' <<< "$signature"
+          grep -qE 'flags=.*runtime' <<< "$signature"
+          entitlements=$(codesign --display --entitlements - --xml "$app" 2>/dev/null)
+          for key in cs.allow-jit cs.disable-library-validation device.audio-input; do
+            grep -q "com.apple.security.$key" <<< "$entitlements"
+          done
+          for key in NSMicrophoneUsageDescription NSScreenCaptureUsageDescription NSAudioCaptureUsageDescription LSMinimumSystemVersion; do
+            /usr/libexec/PlistBuddy -c "Print :$key" "$app/Contents/Info.plist"
+          done
+          test "$(lipo -archs "$app/Contents/MacOS/Copilot")" = arm64
+          modules="$app/Contents/Resources/app.asar.unpacked/node_modules"
+          for addon in onnxruntime-node/bin/napi-v6/darwin/arm64/onnxruntime_binding.node @napi-rs/canvas-darwin-arm64/skia.darwin-arm64.node; do
+            node -e 'require(require("path").resolve(process.argv[1])); console.log("loads:", process.argv[1])' "$modules/$addon"
+          done
+          test ! -e "$app/Contents/Resources/loopback.exe"
+      - name: Start the app
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$PWD/release/mac-arm64/Copilot.app/Contents/MacOS/Copilot" > smoke.log 2>&1 &
+          pid=$!
+          sleep 20
+          cat smoke.log
+          # Still running, with a live window process, and far enough to have opened its database.
+          kill -0 "$pid"
+          pgrep -fl 'Copilot Helper \(Renderer\)'
+          data="$HOME/Library/Application Support"
+          test -f "$data/copilot/kairos.db" || test -f "$data/kairos-m/kairos.db"
+          kill "$pid"
+      - name: SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release
+          for f in *.dmg; do
+            shasum -a 256 "$f" | tee "$f.sha256"
+          done
+          ls -l ./*.dmg
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: copilot-macos-dmg
-          path: release/*.dmg
+          path: |
+            release/*.dmg
+            release/*.dmg.sha256
           if-no-files-found: error
-      - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -e
-          ver="${GITHUB_REF_NAME#v}"
-          sums=""
-          for f in release/*.dmg; do
-            sums="${sums}\`$(basename "$f")\`: \`$(shasum -a 256 "$f" | awk '{print $1}')\`"$'\n'
-          done
-          notes="Copilot для macOS (Apple Silicon и Intel). Распознавание речи на вашем Mac (whisper.cpp), ответы на вашей модели (BYOK).
-
-          **Установка:** откройте \`.dmg\` и перетащите Copilot в «Программы».
-
-          > Приложение **не подписано** сертификатом Apple — при первом запуске macOS предупредит о неизвестном разработчике.
-          > ПКМ по Copilot → «Открыть» → «Открыть», либо снимите карантин:
-          > \`xattr -dr com.apple.quarantine /Applications/Copilot.app\`
-
-          **Перед первым использованием:** установите движок распознавания — \`brew install whisper-cpp\`.
-          Звук собеседника идёт через разрешение «Запись экрана и системного звука» (Системные настройки → Конфиденциальность), нужен macOS 13+.
-
-          **SHA-256:**
-          ${sums}"
-          files=(release/*.dmg)
-          ls release/*.blockmap >/dev/null 2>&1 && files+=(release/*.blockmap) || true
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release edit "$GITHUB_REF_NAME" --notes "$notes"
-            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" --title "Copilot ${GITHUB_REF_NAME}" --notes "$notes" "${files[@]}"
-          fi

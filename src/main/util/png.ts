@@ -97,6 +97,28 @@ export function appIcon(size: number): Buffer {
   })
 }
 
+/**
+ * macOS menu bar mark: the same double chevron with no tile, black on transparent. Marked as a template image, macOS
+ * tints it like the neighbouring icons.
+ */
+export function trayTemplateIcon(size: number): Buffer {
+  const at = (rows: number[][]): [number, number][] => rows.map(([x, y]) => [x * size, y * size])
+  const chevrons = [0.5, 0.8].map((y) =>
+    at([
+      [0.16, y],
+      [0.5, y - 0.3],
+      [0.84, y]
+    ])
+  )
+  return makePng(size, size, (x, y) => {
+    let d = Infinity
+    // I sample the pixel centre so the 1x and 2x images line up.
+    for (const pts of chevrons)
+      for (let i = 0; i < pts.length - 1; i++) d = Math.min(d, segDist(x + 0.5, y + 0.5, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]))
+    return [0, 0, 0, Math.round(Math.max(0, Math.min(1, (size * 0.15) / 2 + 0.5 - d)) * 255)]
+  })
+}
+
 export function solidPng(size: number, rgb: [number, number, number]): Buffer {
   return makePng(size, size, () => [rgb[0], rgb[1], rgb[2], 255])
 }

@@ -3,7 +3,6 @@ import {
   app,
   BrowserWindow,
   clipboard,
-  desktopCapturer,
   dialog,
   globalShortcut,
   ipcMain,
@@ -19,6 +18,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { cpus, homedir, release, totalmem } from 'node:os'
 import { join } from 'node:path'
+import type { PrivacyPane } from '@shared/media'
 import type {
   AnswerKind,
   AppSnapshot,
@@ -47,6 +47,7 @@ import { chunkText } from './context/retrieval'
 import { runDiagnostics } from './diagnostics'
 import { exportSession } from './export'
 import { buildReport } from './report'
+import { ensureMicrophone, mediaAccess, openPrivacyPane, screenSources } from './media/permissions'
 import { checkEndpoint, NetGuard } from './net/guard'
 import { PRESETS } from './providers/presets'
 import { ProviderRegistry } from './providers/registry'
@@ -58,7 +59,7 @@ import { redact, redactDeep } from './storage/redact'
 import { SecretStore } from './storage/secrets'
 import { normalizeAccelerator } from '@shared/shortcuts'
 import { SettingsStore } from './storage/settings'
-import { appIcon } from './util/png'
+import { appIcon, trayTemplateIcon } from './util/png'
 import { createDashboard, createOverlay, createPicker, displayProtectionSupported, sanitizeBounds } from './windows/windows'
 
 app.setAppUserModelId('app.copilot')
@@ -443,11 +444,12 @@ async function beginRegion(): Promise<void> {
   const cursor = screen.getCursorScreenPoint()
   const display = screen.getDisplayNearestPoint(cursor)
   const overlayWasVisible = !!overlay?.isVisible()
-  const protectedOverlay = s().overlay.protect && displayProtectionSupported()
+  // On macOS the flag is no promise, so there I hide the hints before a screenshot anyway.
+  const protectedOverlay = s().overlay.protect && displayProtectionSupported() && process.platform !== 'darwin'
   if (overlayWasVisible && !protectedOverlay) overlay!.hide()
   try {
     const size = { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) }
-    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size })
+    const sources = await screenSources({ types: ['screen'], thumbnailSize: size })
     const src = sources.find((x) => x.display_id === String(display.id)) ?? sources[0]
     if (!src) throw new Error(t('Не удалось получить изображение экрана'))
     const dataUrl = src.thumbnail.toDataURL()
@@ -518,6 +520,15 @@ function outgoingPreview(): OutgoingPreview {
   }
 }
 
+function trayImage(icon: Electron.NativeImage): Electron.NativeImage {
+  if (process.platform !== 'darwin') return icon.resize({ width: 16, height: 16 })
+  const img = nativeImage.createEmpty()
+  img.addRepresentation({ scaleFactor: 1, buffer: trayTemplateIcon(18) })
+  img.addRepresentation({ scaleFactor: 2, buffer: trayTemplateIcon(36) })
+  img.setTemplateImage(true)
+  return img
+}
+
 function refreshTray(): void {
   if (!tray) return
   const active = sessionMgr.active
@@ -553,15 +564,24 @@ function lockDownSessions(): void {
     if (!allowed) log('renderer_blocked', { url: u.split('?')[0] })
     cb({ cancel: !allowed })
   })
-  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => {
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb, details) => {
+    if (process.platform === 'darwin' && permission === 'media' && 'mediaTypes' in details && details.mediaTypes?.includes('audio')) {
+      void ensureMicrophone().then(cb)
+      return
+    }
     cb(permission === 'media' || permission === 'display-capture' || permission === 'clipboard-sanitized-write')
   })
   session.defaultSession.setDisplayMediaRequestHandler(
     (_req, cb) => {
-      void desktopCapturer.getSources({ types: ['screen'] }).then((sources) => {
+      void screenSources({ types: ['screen'] }).then(
         // I use only the audio loopback; the renderer stops the video track immediately.
-        cb(sources[0] ? { video: sources[0], audio: 'loopback' } : {})
-      })
+        (sources) => cb(sources[0] ? { video: sources[0], audio: 'loopback' } : {}),
+        (e: unknown) => {
+          log('display_media_fail', { message: e instanceof Error ? e.message : String(e), access: mediaAccess().screen })
+          // Without an answer getDisplayMedia() in the renderer would wait forever.
+          cb(null)
+        }
+      )
     },
     { useSystemPicker: false }
   )
@@ -858,6 +878,8 @@ function registerIpc(): void {
       log: db.recentDiag(200)
     })
   })
+  handle('km:media:access', () => mediaAccess())
+  handle('km:media:openPrivacy', (kind: PrivacyPane) => openPrivacyPane(kind))
   handle('km:open', (url: string) => {
     if (/^https:\/\//.test(url)) void shell.openExternal(url)
   })
@@ -939,7 +961,7 @@ app.whenReady().then(() => {
   if (interrupted) sessionMgr.snap.notice = t('Прошлая сессия завершилась аварийно — её транскрипт сохранён в «Истории».')
 
   const icon = nativeImage.createFromBuffer(appIcon(64))
-  tray = new Tray(icon.resize({ width: 16, height: 16 }))
+  tray = new Tray(trayImage(icon))
   tray.on('click', showDashboard)
   refreshTray()
   dashboard = makeDashboard()
@@ -947,6 +969,10 @@ app.whenReady().then(() => {
 })
 
 app.on('second-instance', showDashboard)
+// macOS only: a click on the Dock icon or a relaunch while the window is hidden to the tray.
+app.on('activate', () => {
+  if (dashboard) showDashboard()
+})
 app.on('before-quit', () => {
   systemAudio.stopAll()
   quitting = true

@@ -22,14 +22,19 @@ export interface DiagDeps {
 const ROLE_LABEL: Partial<Record<ModelRole, string>> = { quick_answer: tk('Быстрый ответ'), deep_answer: tk('Подробный ответ'), vision: tk('Изображения') }
 
 export async function runDiagnostics(d: DiagDeps): Promise<DiagReport> {
+  const mac = process.platform === 'darwin'
   const checks: DiagCheck[] = []
   const add = (id: string, label: string, ok: boolean | null, detail: string) => checks.push({ id, label, ok, detail })
 
   add(
     'secrets',
-    t('Хранилище ключей (DPAPI)'),
+    mac ? t('Хранилище ключей (Связка ключей)') : t('Хранилище ключей (DPAPI)'),
     d.secretsOk,
-    d.secretsOk ? t('Ключи шифруются системой Windows под вашей учётной записью') : t('Шифрование недоступно — ключи не сохраняются')
+    !d.secretsOk
+      ? t('Шифрование недоступно — ключи не сохраняются')
+      : mac
+        ? t('Ключи шифруются системой macOS под вашей учётной записью')
+        : t('Ключи шифруются системой Windows под вашей учётной записью')
   )
 
   const st = d.asr.status
@@ -81,9 +86,13 @@ export async function runDiagnostics(d: DiagDeps): Promise<DiagReport> {
     t('Защита окна подсказок от захвата'),
     d.protectionSupported ? null : false,
     d.protectionSupported
-      ? t(
-          'Системный флаг WDA_EXCLUDEFROMCAPTURE доступен. Результат зависит от способа захвата — проверьте у получателя: начните демонстрацию экрана и попросите собеседника сказать, видно ли окно подсказок.'
-        )
+      ? mac
+        ? t(
+            'Системный флаг NSWindowSharingNone доступен. Результат зависит от способа захвата — проверьте у получателя: начните демонстрацию экрана и попросите собеседника сказать, видно ли окно подсказок.'
+          )
+        : t(
+            'Системный флаг WDA_EXCLUDEFROMCAPTURE доступен. Результат зависит от способа захвата — проверьте у получателя: начните демонстрацию экрана и попросите собеседника сказать, видно ли окно подсказок.'
+          )
       : t('Нужна Windows 10 2004 или новее')
   )
 

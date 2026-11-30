@@ -15,7 +15,8 @@
     "test": "vitest run",
     "dist": "electron-vite build && electron-builder --win nsis --publish never",
     "icon": "node scripts/make-icon.ts",
-    "dist:dir": "electron-vite build && electron-builder --win dir --publish never"
+    "dist:dir": "electron-vite build && electron-builder --win dir --publish never",
+    "dist:mac": "electron-vite build && electron-builder --mac dmg --arm64 --publish never"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.3.0",
@@ -74,6 +75,41 @@
       "target": [
         "nsis"
       ]
+    },
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "resources/icon.png",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "minimumSystemVersion": "14.2",
+      "identity": "-",
+      "timestamp": "none",
+      "notarize": false,
+      "hardenedRuntime": true,
+      "entitlements": "resources/entitlements.mac.plist",
+      "entitlementsInherit": "resources/entitlements.mac.plist",
+      "files": [
+        "!node_modules/onnxruntime-node/bin/napi-v6/{linux,win32}/**",
+        "!node_modules/onnxruntime-node/bin/napi-v6/darwin/arm64/libonnxruntime.1.*.dylib"
+      ],
+      "asarUnpack": [
+        "node_modules/@napi-rs/**"
+      ],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Copilot recognizes your speech on this Mac to suggest answers.",
+        "NSScreenCaptureUsageDescription": "Copilot captures system audio to hear the other person, and takes a screenshot of the area you select when you ask it to.",
+        "NSAudioCaptureUsageDescription": "Copilot listens to system audio to recognize the other person's speech on this Mac."
+      }
+    },
+    "dmg": {
+      "artifactName": "Copilot-${version}-${arch}.${ext}",
+      "writeUpdateInfo": false
     },
     "nsis": {
       "artifactName": "Copilot Setup ${version}.${ext}",

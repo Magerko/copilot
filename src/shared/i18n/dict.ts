@@ -104,6 +104,135 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   'whisper-server не ответил за 60 с': ['whisper-server did not respond within 60 s', 'whisper-server не відповів за 60 с', 'whisper-server 60 秒内无响应'],
   ' (код {exitCode})': [' (code {exitCode})', ' (код {exitCode})', '（代码 {exitCode}）'],
   ' — вывод: {v}': [' — output: {v}', ' — вивід: {v}', ' — 输出：{v}'],
+  // macOS
+  'Движок whisper-server не найден. Установите его в Терминале командой «brew install whisper-cpp» (нужен Homebrew, brew.sh), затем нажмите кнопку ещё раз.': [
+    'The whisper-server engine was not found. Install it in Terminal with “brew install whisper-cpp” (needs Homebrew, brew.sh), then press the button again.',
+    'Рушій whisper-server не знайдено. Установіть його в Терміналі командою «brew install whisper-cpp» (потрібен Homebrew, brew.sh), потім натисніть кнопку ще раз.',
+    '未找到 whisper-server 引擎。请在“终端”中运行 brew install whisper-cpp 安装（需要 Homebrew，brew.sh），然后再次点击按钮。'
+  ],
+  'Распознавание не успевает за речью, пропущено фраз: {n}. Выберите модель поменьше в «Настройки → Распознавание».': [
+    'Speech recognition cannot keep up, phrases skipped: {n}. Choose a smaller model in «Settings → Recognition».',
+    'Розпізнавання не встигає за мовленням, пропущено фраз: {n}. Виберіть меншу модель у «Налаштування → Розпізнавання».',
+    '语音识别跟不上语速，已跳过 {n} 句。请在“设置 → 语音识别”中选择更小的模型。'
+  ],
+  'не загрузилась библиотека whisper.cpp — переустановите движок в Терминале: brew reinstall whisper-cpp': [
+    'a whisper.cpp library failed to load — reinstall the engine in Terminal: brew reinstall whisper-cpp',
+    'не завантажилася бібліотека whisper.cpp — перевстановіть рушій у Терміналі: brew reinstall whisper-cpp',
+    'whisper.cpp 的库加载失败 — 请在“终端”中重新安装引擎：brew reinstall whisper-cpp'
+  ],
+  'Быстрый': ['Fast', 'Швидкий', '快速'],
+  '≈150 МБ': ['≈150 MB', '≈150 МБ', '≈150 MB'],
+  'Самая лёгкая модель.': ['The lightest model.', 'Найлегша модель.', '最轻量的模型。'],
+  'Точнее': ['More accurate', 'Точніше', '更准确'],
+  '≈490 МБ': ['≈490 MB', '≈490 МБ', '≈490 MB'],
+  'Медленнее, но лучше на акцентах.': ['Slower, but better with accents.', 'Повільніше, але краще з акцентами.', '较慢，但对口音识别更好。'],
+  'Максимум': ['Maximum', 'Максимум', '最高'],
+  '≈580 МБ': ['≈580 MB', '≈580 МБ', '≈580 MB'],
+  'Large v3 Turbo — лучшая точность. Первый запуск прогревается.': [
+    'Large v3 Turbo — the best accuracy. The first start warms up.',
+    'Large v3 Turbo — найкраща точність. Перший запуск прогрівається.',
+    'Large v3 Turbo — 准确度最高。首次启动需要预热。'
+  ],
+  'На macOS движок ставится отдельно, в Терминале:': [
+    'On macOS the engine is installed separately, in Terminal:',
+    'На macOS рушій установлюється окремо, у Терміналі:',
+    '在 macOS 上需要在“终端”中单独安装引擎：'
+  ],
+  'Модель приложение скачает само.': ['The app downloads the model itself.', 'Модель застосунок завантажить сам.', '模型由应用自动下载。'],
+  'нет доступа «Запись экрана и системного звука». Включите Copilot в Системных настройках → Конфиденциальность и безопасность и перезапустите приложение': [
+    'no “Screen & System Audio Recording” access. Turn Copilot on in System Settings → Privacy & Security and restart the app',
+    'немає доступу «Запис екрана й системного звуку». Увімкніть Copilot у Системних налаштуваннях → Приватність і безпека та перезапустіть застосунок',
+    '没有“录屏与系统录音”权限。请在“系统设置 → 隐私与安全性”中打开 Copilot，然后重新启动应用'
+  ],
+  'macOS не отдаёт системный звук. Включите Copilot в Системных настройках → Конфиденциальность и безопасность → «Запись экрана и системного звука» и перезапустите приложение': [
+    'macOS does not provide the system audio. Turn Copilot on in System Settings → Privacy & Security → “Screen & System Audio Recording” and restart the app',
+    'macOS не віддає системний звук. Увімкніть Copilot у Системних налаштуваннях → Приватність і безпека → «Запис екрана й системного звуку» та перезапустіть застосунок',
+    'macOS 未提供系统声音。请在“系统设置 → 隐私与安全性 → 录屏与系统录音”中打开 Copilot，然后重新启动应用'
+  ],
+  'нет доступа к микрофону. Включите Copilot в Системных настройках → Конфиденциальность и безопасность → «Микрофон»': [
+    'no microphone access. Turn Copilot on in System Settings → Privacy & Security → Microphone',
+    'немає доступу до мікрофона. Увімкніть Copilot у Системних налаштуваннях → Приватність і безпека → «Мікрофон»',
+    '没有麦克风权限。请在“系统设置 → 隐私与安全性 → 麦克风”中打开 Copilot'
+  ],
+  'Запись экрана и системного звука': ['Screen & System Audio Recording', 'Запис екрана й системного звуку', '录屏与系统录音'],
+  'Открыть Системные настройки: {pane}': ['Open System Settings: {pane}', 'Відкрити Системні налаштування: {pane}', '打开系统设置：{pane}'],
+  'Нет доступа к микрофону: ваша речь не распознаётся.': [
+    'No microphone access: your speech is not recognized.',
+    'Немає доступу до мікрофона: ваше мовлення не розпізнається.',
+    '没有麦克风权限：无法识别您的语音。'
+  ],
+  'Нет доступа «Запись экрана и системного звука»: без него не слышен собеседник и не работают снимки экрана.': [
+    'No “Screen & System Audio Recording” access: without it the other person is not heard and screenshots do not work.',
+    'Немає доступу «Запис екрана й системного звуку»: без нього не чути співрозмовника і не працюють знімки екрана.',
+    '没有“录屏与系统录音”权限：听不到对方的声音，也无法截屏。'
+  ],
+  'Включите Copilot в списке и перезапустите приложение.': [
+    'Turn Copilot on in the list and restart the app.',
+    'Увімкніть Copilot у списку та перезапустіть застосунок.',
+    '请在列表中打开 Copilot，然后重新启动应用。'
+  ],
+  'Тишина. Проверьте выбранный микрофон и его громкость в Системных настройках → Звук.': [
+    'Silence. Check the selected microphone and its volume in System Settings → Sound.',
+    'Тиша. Перевірте вибраний мікрофон і його гучність у Системних налаштуваннях → Звук.',
+    '无声。请检查所选麦克风及其在“系统设置 → 声音”中的音量。'
+  ],
+  'Весь звук, который играет Mac. Нужен доступ «Запись экрана и системного звука».': [
+    'Everything the Mac plays. Needs “Screen & System Audio Recording” access.',
+    'Увесь звук, який грає Mac. Потрібен доступ «Запис екрана й системного звуку».',
+    'Mac 播放的全部声音。需要“录屏与系统录音”权限。'
+  ],
+  'Если при проверке тишина, хотя звук играет, посмотрите, включён ли Copilot в этом списке.': [
+    'If the check hears silence while sound is playing, see whether Copilot is on in this list.',
+    'Якщо під час перевірки тиша, хоча звук грає, перевірте, чи ввімкнено Copilot у цьому списку.',
+    '如果正在播放声音但检测为无声，请查看 Copilot 是否已在此列表中打开。'
+  ],
+  'Хранилище ключей (Связка ключей)': ['Key storage (Keychain)', 'Сховище ключів (В’язка ключів)', '密钥存储（钥匙串）'],
+  'Ключи шифруются системой macOS под вашей учётной записью': [
+    'Keys are encrypted by macOS under your user account',
+    'Ключі шифруються системою macOS під вашим обліковим записом',
+    '密钥由 macOS 使用您的用户帐户加密'
+  ],
+  'Системный флаг NSWindowSharingNone доступен. Результат зависит от способа захвата — проверьте у получателя: начните демонстрацию экрана и попросите собеседника сказать, видно ли окно подсказок.': [
+    'The NSWindowSharingNone system flag is available. The result depends on the capture method — check on the receiving side: start screen sharing and ask the other person whether the hint window is visible.',
+    'Системний прапорець NSWindowSharingNone доступний. Результат залежить від способу захоплення — перевірте в отримувача: почніть демонстрацію екрана й попросіть співрозмовника сказати, чи видно вікно підказок.',
+    '系统标志 NSWindowSharingNone 可用。结果取决于捕获方式 — 请在接收方检查：开始屏幕共享，并让对方说明是否能看到提示窗口。'
+  ],
+  'Системное шифрование (Связка ключей) недоступно — ключ не сохранён': [
+    'System encryption (Keychain) is unavailable — the key was not saved',
+    'Системне шифрування (В’язка ключів) недоступне — ключ не збережено',
+    '系统加密（钥匙串）不可用 — 密钥未保存'
+  ],
+  'Ключ шифруется macOS (Связка ключей) и не попадает в настройки, логи и экспорт.': [
+    'The key is encrypted by macOS (Keychain) and never ends up in settings, logs or exports.',
+    'Ключ шифрується macOS (В’язка ключів) і не потрапляє в налаштування, журнали й експорт.',
+    '密钥由 macOS（钥匙串）加密，不会出现在设置、日志和导出中。'
+  ],
+  'ключ зашифрован': ['key encrypted', 'ключ зашифровано', '密钥已加密'],
+  'Это системный флаг macOS (NSWindowSharingNone), и программы на ScreenCaptureKit могут его не учитывать. Он': [
+    'This is a macOS system flag (NSWindowSharingNone), and programs built on ScreenCaptureKit may ignore it. It',
+    'Це системний прапорець macOS (NSWindowSharingNone), і програми на ScreenCaptureKit можуть його не враховувати. Він',
+    '这是 macOS 系统标志（NSWindowSharingNone），基于 ScreenCaptureKit 的程序可能会忽略它。它'
+  ],
+  'На macOS ни один способ захвата нами не проверен — проверьте сами по шагам выше.': [
+    'On macOS we have not checked any capture method — check it yourself with the steps above.',
+    'На macOS ми не перевірили жодного способу захоплення — перевірте самі за кроками вище.',
+    '在 macOS 上我们尚未验证任何捕获方式 — 请按上述步骤自行检查。'
+  ],
+  'Тот же системный флаг. Если на звонке попросят показать экран, окна Copilot могут не попасть в поток — но вы их видите. Не гарантия: зависит от программы захвата.': [
+    'The same system flag. If you are asked to share your screen on a call, Copilot windows may stay out of the stream — but you still see them. Not a guarantee: it depends on the capture program.',
+    'Той самий системний прапорець. Якщо під час дзвінка попросять показати екран, вікна Copilot можуть не потрапити в потік — але ви їх бачите. Не гарантія: залежить від програми захоплення.',
+    '同一个系统标志。如果通话中被要求共享屏幕，Copilot 的窗口可能不会出现在画面中 — 但您自己能看到。这不是保证：取决于捕获程序。'
+  ],
+  '. Ключи — в отдельном файле, зашифрованном macOS (Связка ключей). Сырое аудио не сохраняется.': [
+    '. Keys are in a separate file encrypted by macOS (Keychain). Raw audio is never saved.',
+    '. Ключі — в окремому файлі, зашифрованому macOS (В’язка ключів). Сире аудіо не зберігається.',
+    '。密钥保存在由 macOS（钥匙串）加密的单独文件中。原始音频不会被保存。'
+  ],
+  'Работают из любой программы (IDE, Zoom, OBS) и не перехватывают остальной ввод. Нажмите «Изменить», затем сочетание с ⌃, ⌥, ⇧ или ⌘.': [
+    'They work from any program (IDE, Zoom, OBS) and do not intercept other input. Press “Change”, then a combination with ⌃, ⌥, ⇧ or ⌘.',
+    'Працюють із будь-якої програми (IDE, Zoom, OBS) і не перехоплюють решту вводу. Натисніть «Змінити», потім сполучення з ⌃, ⌥, ⇧ або ⌘.',
+    '在任何程序（IDE、Zoom、OBS）中均可使用，不会拦截其他输入。点击“更改”，然后按包含 ⌃、⌥、⇧ 或 ⌘ 的组合键。'
+  ],
   // main/audio
   'Недопустимый ID захвата': ['Invalid capture ID', 'Неприпустимий ID захоплення', '无效的捕获 ID'],
   'Недопустимое устройство вывода': ['Invalid output device', 'Неприпустимий пристрій виводу', '无效的输出设备'],
