@@ -545,6 +545,58 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   'нет ответа за {timeoutMs} мс': ['no response within {timeoutMs} ms', 'немає відповіді за {timeoutMs} мс', '{timeoutMs} 毫秒内无响应'],
   'ответ замер на {idleMs} мс': ['the response stalled for {idleMs} ms', 'відповідь завмерла на {idleMs} мс', '响应停滞了 {idleMs} 毫秒'],
   'оборвано после начала ответа: {v}': ['cut off after the response started: {v}', 'обірвано після початку відповіді: {v}', '回答开始后中断：{v}'],
+  // main/providers/claude-cli
+  'Claude по подписке': ['Claude subscription', 'Claude за підпискою', 'Claude 订阅'],
+  'Ваш аккаунт Claude Pro/Max через официальный Claude Code — без API-ключа, расход из подписки. Только macOS.': [
+    'Your Claude Pro/Max account through the official Claude Code, with no API key; usage comes from your subscription. macOS only.',
+    'Ваш акаунт Claude Pro/Max через офіційний Claude Code — без API-ключа, витрати з підписки. Лише macOS.',
+    '通过官方 Claude Code 使用您的 Claude Pro/Max 账户，无需 API 密钥，用量计入订阅。仅限 macOS。'
+  ],
+  'Claude по подписке пока работает только на macOS': [
+    'Claude subscription works only on macOS for now',
+    'Claude за підпискою поки працює лише на macOS',
+    'Claude 订阅目前仅支持 macOS'
+  ],
+  'Claude Code не установлен: в Терминале выполните brew install --cask claude-code': [
+    'Claude Code is not installed: run brew install --cask claude-code in Terminal',
+    'Claude Code не встановлено: у Терміналі виконайте brew install --cask claude-code',
+    '未安装 Claude Code：请在终端中运行 brew install --cask claude-code'
+  ],
+  'Войдите в Claude: Настройки → Провайдеры → «Войти через браузер»': [
+    'Sign in to Claude: Settings → Providers → “Sign in with browser”',
+    'Увійдіть у Claude: Налаштування → Провайдери → «Увійти через браузер»',
+    '请登录 Claude：设置 → 提供商 → “通过浏览器登录”'
+  ],
+  'Claude по подписке работает через интернет': [
+    'Claude subscription needs the internet',
+    'Claude за підпискою працює через інтернет',
+    'Claude 订阅需要联网'
+  ],
+  'Claude Code завершился (код {code})': ['Claude Code exited (code {code})', 'Claude Code завершився (код {code})', 'Claude Code 已退出（代码 {code}）'],
+  'Вход в Claude для Copilot. Откроется браузер — войдите в свой аккаунт Claude.': [
+    'Signing in to Claude for Copilot. A browser will open: sign in to your Claude account.',
+    'Вхід у Claude для Copilot. Відкриється браузер — увійдіть у свій акаунт Claude.',
+    '正在为 Copilot 登录 Claude。浏览器将会打开，请登录您的 Claude 账户。'
+  ],
+  'Готово. Это окно можно закрыть и вернуться в Copilot.': [
+    'Done. You can close this window and go back to Copilot.',
+    'Готово. Це вікно можна закрити й повернутися в Copilot.',
+    '完成。您可以关闭此窗口并返回 Copilot。'
+  ],
+  'Проверяю Claude Code…': ['Checking Claude Code…', 'Перевіряю Claude Code…', '正在检查 Claude Code…'],
+  'Нужен Claude Code. Установите в Терминале:': ['Claude Code is required. Install it in Terminal:', 'Потрібен Claude Code. Встановіть у Терміналі:', '需要 Claude Code。请在终端中安装：'],
+  ', затем нажмите «Обновить».': [', then press “Refresh”.', ', потім натисніть «Оновити».', '，然后点击“刷新”。'],
+  'Вход выполнен: {account}.': ['Signed in: {account}.', 'Вхід виконано: {account}.', '已登录：{account}。'],
+  'Вход выполнен.': ['Signed in.', 'Вхід виконано.', '已登录。'],
+  'Запросы идут из вашей подписки Claude.': ['Requests use your Claude subscription.', 'Запити йдуть із вашої підписки Claude.', '请求将使用您的 Claude 订阅。'],
+  'Жду входа — завершите его в браузере (окно Терминала откроется само)…': [
+    'Waiting for sign-in: finish it in the browser (a Terminal window opens by itself)…',
+    'Чекаю на вхід — завершіть його в браузері (вікно Терміналу відкриється саме)…',
+    '等待登录：请在浏览器中完成（终端窗口会自动打开）…'
+  ],
+  'Не выполнен вход в Claude.': ['Not signed in to Claude.', 'Вхід у Claude не виконано.', '尚未登录 Claude。'],
+  'Войти через браузер': ['Sign in with browser', 'Увійти через браузер', '通过浏览器登录'],
+  'Обновить': ['Refresh', 'Оновити', '刷新'],
   // main/screen
   'OCR-данные {l}: HTTP {status}': ['OCR data {l}: HTTP {status}', 'OCR-дані {l}: HTTP {status}', 'OCR 数据 {l}：HTTP {status}'],
   'OCR-данные {l}: контрольная сумма не совпала — файл не сохранён': [
@@ -1052,6 +1104,17 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   Название: ['Name', 'Назва', '名称'],
   'Адрес API': ['API address', 'Адреса API', 'API 地址'],
   'API-ключ': ['API key', 'API-ключ', 'API 密钥'],
+  '(сохранено ключей: {n} — введите новые, чтобы заменить весь список)': [
+    '({n} keys saved: enter new ones to replace the whole list)',
+    '(збережено ключів: {n} — введіть нові, щоб замінити весь список)',
+    '（已保存 {n} 个密钥：输入新密钥以替换整个列表）'
+  ],
+  'Несколько ключей — по одному в строке: запросы идут по очереди, а ключ, упёршийся в лимит (429), баланс или отказ, временно пропускается.': [
+    'Several keys, one per line: requests take turns, and a key that hits a limit (429), runs out of balance or is rejected is skipped for a while.',
+    'Кілька ключів — по одному в рядку: запити йдуть по черзі, а ключ, що вперся в ліміт (429), баланс або відмову, тимчасово пропускається.',
+    '多个密钥，每行一个：请求轮流使用，遇到限流（429）、余额不足或被拒绝的密钥会被暂时跳过。'
+  ],
+  'пул: {n} ключей': ['pool: {n} keys', 'пул: {n} ключів', '密钥池：{n} 个'],
   '(сохранён — введите новый, чтобы заменить)': [
     '(saved — enter a new one to replace it)',
     '(збережено — введіть новий, щоб замінити)',

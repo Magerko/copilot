@@ -50,6 +50,7 @@ import { exportSession } from './export'
 import { buildReport } from './report'
 import { ensureMicrophone, mediaAccess, openPrivacyPane, screenSources } from './media/permissions'
 import { checkEndpoint, NetGuard } from './net/guard'
+import { claudeBin, claudeStatus, CLAUDE_SUB_MODELS, loginScript } from './providers/claude-cli'
 import { PRESETS } from './providers/presets'
 import { ProviderRegistry } from './providers/registry'
 import { runStream } from './providers/runner'
@@ -326,6 +327,7 @@ function afterStart(id: string, mode: 'practice' | 'live' | 'meeting'): string {
   asr.resetSession()
   void asr.ensure()
   warmLocalModel()
+  prepareAnswerModels()
   dashboard?.webContents.send('km:capture', { action: 'start', sessionId: id, startedAt: Date.now() - sessionMgr.sessionClockMs() })
   if (mode !== 'meeting') showOverlay()
   refreshTray()
@@ -340,6 +342,15 @@ function resumeSession(): string | null {
   const r = db.lastResumable()
   if (!r) return null
   return afterStart(sessionMgr.continuePrevious(db.sessionSegments(r.id), r.mode), r.mode)
+}
+
+// A CLI provider starts its processes ahead of the first question; nothing is sent until one arrives.
+function prepareAnswerModels(): void {
+  if (!s().consent.cloud || s().offline) return
+  for (const role of ['quick_answer', 'deep_answer'] as const) {
+    const target = registry.resolve(role, s())
+    target?.adapter.prepare?.(target.model)
+  }
 }
 
 // A cold local model costs 20–60 s on its first request, so I load it while the user is still settling in.
@@ -357,6 +368,7 @@ function warmLocalModel(): void {
 
 function stopSession(): void {
   sessionMgr.stop()
+  registry.releaseAll()
   dashboard?.webContents.send('km:capture', { action: 'stop' })
   refreshTray()
 }
@@ -378,6 +390,7 @@ function toggleListen(): void {
 
 function panic(): void {
   sessionMgr.panic()
+  registry.releaseAll()
   asr.stop()
   dashboard?.webContents.send('km:capture', { action: 'stop' })
   overlay?.hide()
@@ -647,7 +660,8 @@ function registerIpc(): void {
     snapshot: sessionMgr.snap,
     settings: s(),
     interrupted,
-    presets: PRESETS,
+    // Claude by subscription runs the macOS Claude Code CLI.
+    presets: process.platform === 'darwin' ? PRESETS : Object.fromEntries(Object.entries(PRESETS).filter(([k]) => k !== 'claude-sub')),
     asr: asr.status,
     preview: outgoingPreview(),
     resumable: db.lastResumable(),
@@ -665,7 +679,13 @@ function registerIpc(): void {
   handle('km:providers:upsert', (cfg: ProviderConfig, apiKey?: string | null) => {
     const check = checkEndpoint(cfg.baseUrl)
     if (!check.ok) throw new Error(check.error)
+    // Every copy of a subscription is the same login, so a second one is the first.
+    const sameLogin = cfg.preset === 'claude-sub' && !cfg.id ? registry.list().find((p) => p.preset === 'claude-sub') : null
+    if (sameLogin) return { provider: sameLogin, warning: null }
     const saved = registry.upsert({ ...cfg, id: cfg.id || randomUUID().slice(0, 8), protocol: PRESETS[cfg.preset].protocol }, apiKey)
+    // A subscription has no per-token price; zero prices keep the budget from warning about unknown cost.
+    if (cfg.preset === 'claude-sub')
+      settings.patch({ pricing: Object.fromEntries(CLAUDE_SUB_MODELS.map((m) => [`${saved.id}/${m.id}`, { inputPerMTok: 0, outputPerMTok: 0 }])) })
     updateLlmStatus()
     return { provider: saved, warning: check.warning ?? null }
   })
@@ -675,6 +695,16 @@ function registerIpc(): void {
     broadcast('km:settings', s())
   })
   handle('km:providers:models', (id: string, refresh?: boolean) => registry.models(id, refresh))
+  handle('km:claude:status', () => claudeStatus())
+  handle('km:claude:login', () => {
+    if (process.platform !== 'darwin') throw new Error(t('Claude по подписке пока работает только на macOS'))
+    const bin = claudeBin()
+    if (!bin) throw new Error(t('Claude Code не установлен: в Терминале выполните brew install --cask claude-code'))
+    // A .command file opens in Terminal, where `claude auth login` shows its prompts and opens the browser.
+    const script = join(app.getPath('temp'), 'copilot-claude-login.command')
+    writeFileSync(script, loginScript(bin), { mode: 0o700 })
+    void shell.openPath(script)
+  })
   handle('km:providers:test', async (id: string, model: string | null) => {
     const r = await registry.test(id, model)
     updateLlmStatus()
@@ -994,6 +1024,7 @@ app.on('before-quit', () => {
   systemAudio.stopAll()
   quitting = true
   sessionMgr?.stop()
+  registry?.releaseAll()
   asr?.stop()
   void ocr?.dispose()
   globalShortcut.unregisterAll()

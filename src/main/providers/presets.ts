@@ -7,10 +7,20 @@ export interface PresetInfo {
   baseUrl: string
   needsKey: boolean
   keyUrl?: string
+  /** Signs in through a CLI instead of an API key. */
+  login?: 'claude'
   note: string
 }
 
 export const PRESETS: Record<ProviderPreset, PresetInfo> = {
+  'claude-sub': {
+    label: tk('Claude по подписке'),
+    protocol: 'claude-cli',
+    baseUrl: 'https://claude.ai',
+    needsKey: false,
+    login: 'claude',
+    note: tk('Ваш аккаунт Claude Pro/Max через официальный Claude Code — без API-ключа, расход из подписки. Только macOS.')
+  },
   openai: {
     label: 'OpenAI',
     protocol: 'openai',

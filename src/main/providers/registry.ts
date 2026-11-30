@@ -5,6 +5,7 @@ import type { SecretStore } from '../storage/secrets'
 import type { SettingsStore } from '../storage/settings'
 import type { ProviderAdapter, TestResult } from './adapter'
 import { createAdapter } from './factory'
+import { KeyPoolAdapter, parseKeys } from './pool'
 import { toAppError } from './errors'
 import { runStream } from './runner'
 import type { ResolvedTarget } from '../session/manager'
@@ -38,7 +39,29 @@ export class ProviderRegistry {
   ) {}
 
   list(): ProviderConfig[] {
-    return this.store.providers().map((p) => ({ ...p, hasKey: this.secrets.has(`provider:${p.id}`) }))
+    return this.store.providers().map((p) => {
+      const keyCount = this.keyIds(p.id).length
+      return { ...p, hasKey: keyCount > 0, keyCount }
+    })
+  }
+
+  /** The first key keeps its original slot, so settings from before pools keep working; extra keys go to '#2', '#3'… */
+  private keyIds(id: string): string[] {
+    const ids: string[] = []
+    for (let n = 1; this.secrets.has(n === 1 ? `provider:${id}` : `provider:${id}#${n}`); n++) ids.push(n === 1 ? `provider:${id}` : `provider:${id}#${n}`)
+    return ids
+  }
+
+  private keys(id: string): string[] {
+    return this.keyIds(id)
+      .map((k) => this.secrets.get(k))
+      .filter((k): k is string => !!k)
+  }
+
+  /** New keys replace the whole list. */
+  private setKeys(id: string, keys: string[]): void {
+    for (const k of this.keyIds(id)) this.secrets.delete(k)
+    keys.forEach((k, i) => this.secrets.set(i === 0 ? `provider:${id}` : `provider:${id}#${i + 1}`, k))
   }
 
   get(id: string): ProviderConfig | undefined {
@@ -46,23 +69,35 @@ export class ProviderRegistry {
   }
 
   upsert(cfg: ProviderConfig, apiKey?: string | null): ProviderConfig {
-    if (apiKey) this.secrets.set(`provider:${cfg.id}`, apiKey.trim())
+    const keys = apiKey ? parseKeys(apiKey) : []
+    if (keys.length) this.setKeys(cfg.id, keys)
     const list = this.store.providers().filter((p) => p.id !== cfg.id)
-    const saved = { ...cfg, hasKey: this.secrets.has(`provider:${cfg.id}`) }
-    this.store.saveProviders([...list, saved])
-    this.adapters.delete(cfg.id)
+    const { keyCount: _count, ...plain } = cfg
+    this.store.saveProviders([...list, { ...plain, hasKey: this.keyIds(cfg.id).length > 0 }])
+    const saved = this.get(cfg.id)!
+    this.dropAdapter(cfg.id)
     this.modelCache.delete(cfg.id)
     return saved
   }
 
   remove(id: string): void {
-    this.secrets.delete(`provider:${id}`)
+    for (const k of this.keyIds(id)) this.secrets.delete(k)
     this.store.saveProviders(this.store.providers().filter((p) => p.id !== id))
-    this.adapters.delete(id)
+    this.dropAdapter(id)
     this.modelCache.delete(id)
     const roles = { ...this.store.get().roles }
     for (const k of Object.keys(roles) as ModelRole[]) if (roles[k]?.providerId === id) roles[k] = null
     this.store.patch({ roles })
+  }
+
+  private dropAdapter(id: string): void {
+    this.adapters.get(id)?.release?.()
+    this.adapters.delete(id)
+  }
+
+  /** Frees what adapters hold between sessions, such as waiting CLI processes. */
+  releaseAll(): void {
+    for (const a of this.adapters.values()) a.release?.()
   }
 
   adapter(id: string): ProviderAdapter | null {
@@ -70,7 +105,9 @@ export class ProviderRegistry {
     if (!cfg) return null
     let a = this.adapters.get(id)
     if (!a) {
-      a = createAdapter({ cfg, apiKey: this.secrets.get(`provider:${id}`), fetch: this.guard.fetch })
+      const keys = this.keys(id)
+      const make = (apiKey: string | null) => createAdapter({ cfg, apiKey, fetch: this.guard.fetch, isOffline: () => this.guard.isOffline() })
+      a = keys.length > 1 ? new KeyPoolAdapter(keys.map(make)) : make(keys[0] ?? null)
       this.adapters.set(id, a)
     }
     return a
