@@ -32,8 +32,11 @@ export async function extractText(filePath: string): Promise<string> {
 
 async function extractPdf(data: Buffer): Promise<string> {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(data), useSystemFonts: true } as never).promise
+  // pdfjs 6 removed PDFDocumentProxy.destroy(); the loading task owns the cleanup now.
+  const task = pdfjs.getDocument({ data: new Uint8Array(data), useSystemFonts: true } as never)
   const pages: string[] = []
+  try {
+  const doc = await task.promise
   for (let i = 1; i <= doc.numPages; i++) {
     const page = await doc.getPage(i)
     const content = await page.getTextContent()
@@ -57,6 +60,8 @@ async function extractPdf(data: Buffer): Promise<string> {
     if (line.trim()) lines.push(line.trim())
     pages.push(t('## Страница {i}\n{v}', { i, v: lines.filter(Boolean).join('\n') }))
   }
-  await doc.destroy()
+  } finally {
+    await task.destroy()
+  }
   return pages.join('\n\n')
 }
