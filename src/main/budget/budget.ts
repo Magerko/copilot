@@ -58,12 +58,23 @@ export class BudgetManager {
     return this.pricing[`${providerId}/${model}`] ?? null
   }
 
-  canStart(isLocal: boolean): BudgetDecision {
-    this.rollover()
+  /** A retry goes on in the slot of its request, so only the rate limit applies to it. */
+  retry(): boolean {
+    if (this.perMinute() >= this.limits.requestsPerMinute) return false
+    this.recent.push(this.deps.now())
+    return true
+  }
+
+  private perMinute(): number {
     const now = this.deps.now()
     this.recent = this.recent.filter((t) => now - t < 60_000)
+    return this.recent.length
+  }
+
+  canStart(isLocal: boolean): BudgetDecision {
+    this.rollover()
     if (this.inflight >= this.limits.maxConcurrent) return { ok: false, reason: 'concurrency' }
-    if (this.recent.length >= this.limits.requestsPerMinute) return { ok: false, reason: 'rate' }
+    if (this.perMinute() >= this.limits.requestsPerMinute) return { ok: false, reason: 'rate' }
     if (isLocal) return { ok: true }
     const { perSessionUsd, perDayUsd } = this.limits
     if (perSessionUsd != null && !this.overrideSession && this.sessionUsd >= perSessionUsd) {

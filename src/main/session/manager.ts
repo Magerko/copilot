@@ -687,7 +687,7 @@ export class SessionManager {
               publish(ev)
             }
           },
-          { timeoutMs: target.cfg.timeoutMs }
+          { timeoutMs: target.cfg.timeoutMs, mayRetry: () => this.d.budget.retry() }
         )
         const cost = release(res.usage)
         ev = { ...ev, text: res.text, status: 'done', latencyMs: res.latencyMs, firstTokenMs: res.firstTokenMs, usage: res.usage, usageCostUsd: cost }

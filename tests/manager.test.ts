@@ -1193,6 +1193,30 @@ describe('stop while an answer is being written', () => {
   })
 })
 
+describe('requests per minute', () => {
+  const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
+  it('counts the retries of a broken network too', async () => {
+    const s = setup({ autoAnswer: false, settleSpeech: quiet })
+    let calls = 0
+    s.adapter.stream = async function* () {
+      calls++
+      yield* []
+      throw new TypeError('fetch failed')
+    }
+    s.mgr.start({ mode: 'live' })
+    heard(s.mgr, 'Как работает сборщик мусора в Java?', 0, 2000)
+    for (let ms = 0; ms < 59_000; ms += 500) {
+      s.mgr.answerNow('say', 'hotkey')
+      await tick(500)
+    }
+    expect(s.settings.budget.requestsPerMinute).toBe(20)
+    expect(calls).toBe(20)
+  })
+})
+
 describe('SessionManager', () => {
   it('typed question yields say + points and settles in answer_ready', async () => {
     const { mgr } = setup()
