@@ -14,6 +14,73 @@ const ROLE_LABEL: Record<ModelRole, string> = {
   post_session_summary: tk('Итог встречи')
 }
 
+type ClaudeState = Awaited<ReturnType<typeof api.claude.status>>
+
+function ClaudeLogin() {
+  const [st, setSt] = useState<ClaudeState | null>(null)
+  const [waiting, setWaiting] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const refresh = () => api.claude.status().then(setSt, (e: Error) => setErr(e.message))
+  useEffect(() => {
+    void refresh()
+  }, [])
+  // The login finishes in the browser, so the status is polled until it does.
+  useEffect(() => {
+    if (!waiting || st?.loggedIn) return
+    const timer = window.setInterval(() => void refresh(), 2500)
+    const stop = window.setTimeout(() => setWaiting(false), 5 * 60_000)
+    return () => {
+      clearInterval(timer)
+      clearTimeout(stop)
+    }
+  }, [waiting, st?.loggedIn])
+
+  const login = async () => {
+    setErr(null)
+    try {
+      await api.claude.login()
+      setWaiting(true)
+    } catch (e) {
+      setErr((e as Error).message)
+    }
+  }
+
+  return (
+    <div className="banner small col" style={{ gap: 8 }}>
+      {!st ? (
+        <span className="muted">{t('Проверяю Claude Code…')}</span>
+      ) : !st.installed ? (
+        <span>
+          {t('Нужен Claude Code. Установите в Терминале:')} <span className="mono">brew install --cask claude-code</span>
+          {t(', затем нажмите «Обновить».')}
+        </span>
+      ) : st.loggedIn ? (
+        <span>
+          <span className="dot ok" style={{ display: 'inline-block', marginRight: 6 }} />
+          {st.account ? t('Вход выполнен: {account}.', { account: st.plan ? `${st.account} (${st.plan})` : st.account }) : t('Вход выполнен.')}{' '}
+          {t('Запросы идут из вашей подписки Claude.')}
+        </span>
+      ) : (
+        <span>
+          <span className="dot warn" style={{ display: 'inline-block', marginRight: 6 }} />
+          {waiting ? t('Жду входа — завершите его в браузере (окно Терминала откроется само)…') : t('Не выполнен вход в Claude.')}
+        </span>
+      )}
+      <div className="row">
+        {st?.installed && !st.loggedIn && (
+          <button className="btn sm primary" onClick={() => void login()}>
+            {t('Войти через браузер')}
+          </button>
+        )}
+        <button className="btn sm" onClick={() => void refresh()}>
+          {t('Обновить')}
+        </button>
+      </div>
+      <ErrorText text={err} />
+    </div>
+  )
+}
+
 export function ProviderForm({
   presets,
   initial,
@@ -39,7 +106,8 @@ export function ProviderForm({
     setPreset(p)
     setLabel(t(presets[p].label))
     setBaseUrl(presets[p].baseUrl)
-    setTimeoutMs(p === 'ollama' || p === 'lmstudio' || p === 'custom' ? 30000 : 12000)
+    // Claude Code needs a few seconds to start before its first token.
+    setTimeoutMs(p === 'ollama' || p === 'lmstudio' || p === 'custom' || p === 'claude-sub' ? 30000 : 12000)
   }
 
   const save = async () => {
@@ -68,33 +136,38 @@ export function ProviderForm({
         ))}
       </div>
       <div className="small muted">{t(info.note)}</div>
+      {info.login === 'claude' && <ClaudeLogin />}
       <div className="grid2">
         <label className="field">
           <span>{t('Название')}</span>
           <input className="input" value={label} onChange={(e) => setLabel(e.target.value)} />
         </label>
-        <label className="field">
-          <span>{t('Адрес API')}</span>
-          <input className="input mono" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
-        </label>
-        <label className="field">
-          <span>
-            {t('API-ключ')} {initial?.hasKey ? t('(сохранён — введите новый, чтобы заменить)') : info.needsKey ? '' : t('(не обязателен)')}{' '}
-            {info.keyUrl && (
-              <a href="#" onClick={() => void api.open(info.keyUrl!)}>
-                {t('где взять')}
-              </a>
-            )}
-          </span>
-          <input
-            className="input mono"
-            type="password"
-            autoComplete="off"
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            placeholder={initial?.hasKey ? '••••••••' : ''}
-          />
-        </label>
+        {!info.login && (
+          <>
+            <label className="field">
+              <span>{t('Адрес API')}</span>
+              <input className="input mono" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
+            </label>
+            <label className="field">
+              <span>
+                {t('API-ключ')} {initial?.hasKey ? t('(сохранён — введите новый, чтобы заменить)') : info.needsKey ? '' : t('(не обязателен)')}{' '}
+                {info.keyUrl && (
+                  <a href="#" onClick={() => void api.open(info.keyUrl!)}>
+                    {t('где взять')}
+                  </a>
+                )}
+              </span>
+              <input
+                className="input mono"
+                type="password"
+                autoComplete="off"
+                value={key}
+                onChange={(e) => setKey(e.target.value)}
+                placeholder={initial?.hasKey ? '••••••••' : ''}
+              />
+            </label>
+          </>
+        )}
         <label className="field">
           <span>{t('Ждать первый токен, мс')}</span>
           <input className="input" type="number" min={2000} step={1000} value={timeoutMs} onChange={(e) => setTimeoutMs(Number(e.target.value))} />
@@ -106,7 +179,7 @@ export function ProviderForm({
         label={t('Разрешить как запасной')}
         hint={t('Если основной провайдер недоступен (429/5xx/таймаут), запрос можно отправить сюда. Без этой галочки данные сюда не попадут.')}
       />
-      <div className="small muted">
+      <div className="small muted" hidden={!!info.login}>
         {isMac
           ? t('Ключ шифруется macOS (Связка ключей) и не попадает в настройки, логи и экспорт.')
           : t('Ключ шифруется Windows (DPAPI) и не попадает в настройки, логи и экспорт.')}

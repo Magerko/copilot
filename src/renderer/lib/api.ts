@@ -60,6 +60,7 @@ export interface PresetInfo {
   baseUrl: string
   needsKey: boolean
   keyUrl?: string
+  login?: 'claude'
   note: string
 }
 
@@ -99,6 +100,10 @@ export const api = {
     remove: (id: string) => call<void>('km:providers:remove', id),
     models: (id: string, refresh = false) => call<ModelInfo[]>('km:providers:models', id, refresh),
     test: (id: string, model: string | null) => call<ProviderTestReport>('km:providers:test', id, model)
+  },
+  claude: {
+    status: () => call<{ installed: boolean; loggedIn: boolean; account: string | null; plan: string | null }>('km:claude:status'),
+    login: () => call<void>('km:claude:login')
   },
   session: {
     start: (mode: 'practice' | 'live' | 'meeting') => call<string>('km:session:start', mode),

@@ -50,7 +50,7 @@ export class ProviderRegistry {
     const list = this.store.providers().filter((p) => p.id !== cfg.id)
     const saved = { ...cfg, hasKey: this.secrets.has(`provider:${cfg.id}`) }
     this.store.saveProviders([...list, saved])
-    this.adapters.delete(cfg.id)
+    this.dropAdapter(cfg.id)
     this.modelCache.delete(cfg.id)
     return saved
   }
@@ -58,11 +58,21 @@ export class ProviderRegistry {
   remove(id: string): void {
     this.secrets.delete(`provider:${id}`)
     this.store.saveProviders(this.store.providers().filter((p) => p.id !== id))
-    this.adapters.delete(id)
+    this.dropAdapter(id)
     this.modelCache.delete(id)
     const roles = { ...this.store.get().roles }
     for (const k of Object.keys(roles) as ModelRole[]) if (roles[k]?.providerId === id) roles[k] = null
     this.store.patch({ roles })
+  }
+
+  private dropAdapter(id: string): void {
+    this.adapters.get(id)?.release?.()
+    this.adapters.delete(id)
+  }
+
+  /** Frees what adapters hold between sessions, such as waiting CLI processes. */
+  releaseAll(): void {
+    for (const a of this.adapters.values()) a.release?.()
   }
 
   adapter(id: string): ProviderAdapter | null {
@@ -70,7 +80,7 @@ export class ProviderRegistry {
     if (!cfg) return null
     let a = this.adapters.get(id)
     if (!a) {
-      a = createAdapter({ cfg, apiKey: this.secrets.get(`provider:${id}`), fetch: this.guard.fetch })
+      a = createAdapter({ cfg, apiKey: this.secrets.get(`provider:${id}`), fetch: this.guard.fetch, isOffline: () => this.guard.isOffline() })
       this.adapters.set(id, a)
     }
     return a

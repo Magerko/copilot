@@ -114,8 +114,8 @@ export interface AppError {
   retryAfterMs?: number
 }
 
-export type ProviderProtocol = 'openai' | 'anthropic' | 'gemini'
-export type ProviderPreset = 'openai' | 'anthropic' | 'gemini' | 'anymodel' | 'ollama' | 'lmstudio' | 'custom'
+export type ProviderProtocol = 'openai' | 'anthropic' | 'gemini' | 'claude-cli'
+export type ProviderPreset = 'claude-sub' | 'openai' | 'anthropic' | 'gemini' | 'anymodel' | 'ollama' | 'lmstudio' | 'custom'
 
 export interface ProviderConfig {
   id: string
