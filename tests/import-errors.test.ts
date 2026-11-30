@@ -121,10 +121,11 @@ describe('import errors', () => {
       const seen = new Set<string>()
       for (const reason of reasons) seen.add(await message(readDocument(pdf, async () => ({ ok: false, reason }))))
       seen.add(await message(readDocument(word, async () => ({ ok: false, reason: 'damaged' }))))
+      seen.add(await message(readDocument(pdf, async () => ({ ok: true, pages: ['', ''] }))))
       all.set(lang, seen)
-      expect(seen.size, lang).toBe(reasons.length + 1)
+      expect(seen.size, lang).toBe(reasons.length + 2)
     }
-    expect(new Set([...all.values()].flatMap((s) => [...s])).size).toBe(4 * (reasons.length + 1))
+    expect(new Set([...all.values()].flatMap((s) => [...s])).size).toBe(4 * (reasons.length + 2))
   })
 
   it('never show what a library said', async () => {
@@ -143,5 +144,13 @@ describe('import errors', () => {
         expect(m).not.toMatch(raw)
       }
     }
+  })
+
+  it('list long runs of skipped pages briefly', async () => {
+    setLang('en')
+    const p = await put('many.pdf', 'x')
+    const pages = Array.from({ length: 60 }, (_, i) => (i % 2 ? 'text' : ''))
+    const { warning } = await readDocument(p, async () => ({ ok: true, pages }))
+    expect(warning).toBe('Pages without text were skipped: 1, 3, 5, 7, 9, 11, 13, 15, 17, 19…. If they are scans, recognize them in a program with OCR.')
   })
 })

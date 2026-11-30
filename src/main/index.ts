@@ -782,7 +782,7 @@ function registerIpc(): void {
     })
     if (r.canceled || !r.filePaths[0]) return null
     const path = r.filePaths[0]
-    const { text } = await readDocument(path, extractInProcess)
+    const { text, warning } = await readDocument(path, extractInProcess)
     const pieces = chunkText(text)
     const docId = randomUUID()
     const name = path.split(/[\\/]/).pop()!
@@ -791,7 +791,7 @@ function registerIpc(): void {
       pieces.map((p) => ({ id: randomUUID(), section: p.section, text: p.text }))
     )
     sessionMgr.reloadKnowledge()
-    return { name, chunks: pieces.length, chars: text.length }
+    return { name, chunks: pieces.length, chars: text.length, warning }
   })
   handle('km:knowledge:addText', (profileId: string, kind: 'cv' | 'jd' | 'notes', name: string, text: string) => {
     const pieces = chunkText(text)

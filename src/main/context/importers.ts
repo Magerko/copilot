@@ -9,6 +9,8 @@ export const MAX_CHARS = 3_000_000
 
 export interface ImportedDocument {
   text: string
+  /** Something to know about a document that was imported all the same, e.g. that some pages are only pictures. */
+  warning?: string
 }
 
 type Extract = (job: ExtractJob) => Promise<ExtractResult>
@@ -81,5 +83,25 @@ function failureText(reason: ExtractFailure, kind: ExtractJob['kind']): string {
 }
 
 function fromPages(pages: string[]): ImportedDocument {
-  return { text: pages.map((v, k) => t('## Страница {i}\n{v}', { i: k + 1, v })).join('\n\n') }
+  const withText = pages.map((v, k) => ({ i: k + 1, v })).filter((p) => p.v)
+  if (!withText.length)
+    throw new Error(
+      t('В документе нет текста: похоже, это скан. Распознайте его в программе с OCR и импортируйте результат или добавьте текст кнопкой «Вставить текст».')
+    )
+  const text = withText.map((p) => t('## Страница {i}\n{v}', p)).join('\n\n')
+  const bare = pages.flatMap((v, k) => (v ? [] : [k + 1]))
+  if (!bare.length) return { text }
+  return { text, warning: t('Страницы без текста пропущены: {list}. Если это сканы, распознайте их в программе с OCR.', { list: ranges(bare) }) }
+}
+
+/** 1, 2, 3, 7 → «1–3, 7» */
+function ranges(nums: number[]): string {
+  const out: [number, number][] = []
+  for (const n of nums) {
+    const last = out.at(-1)
+    if (last && last[1] === n - 1) last[1] = n
+    else out.push([n, n])
+  }
+  const shown = out.slice(0, 10).map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`))
+  return shown.join(', ') + (out.length > shown.length ? '…' : '')
 }

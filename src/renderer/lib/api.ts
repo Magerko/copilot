@@ -134,7 +134,7 @@ export const api = {
   knowledge: {
     list: (profileId: string) => call<KnowledgeDoc[]>('km:knowledge:list', profileId),
     import: (profileId: string, kind: KnowledgeDoc['kind']) =>
-      call<{ name: string; chunks: number; chars: number } | null>('km:knowledge:import', profileId, kind),
+      call<{ name: string; chunks: number; chars: number; warning?: string } | null>('km:knowledge:import', profileId, kind),
     addText: (profileId: string, kind: KnowledgeDoc['kind'], name: string, text: string) =>
       call<{ name: string; chunks: number }>('km:knowledge:addText', profileId, kind, name, text),
     remove: (id: string) => call<void>('km:knowledge:remove', id)

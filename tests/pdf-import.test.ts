@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { t } from '@shared/i18n'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { extractText } from './helpers/import'
+import { extractText, importDoc } from './helpers/import'
 import { makePdf } from './helpers/make-pdf'
 
 const page = (i: number, v: string) => t('## Страница {i}\n{v}', { i, v })
@@ -54,9 +54,20 @@ describe('PDF import', () => {
     expect(text).toContain('Образование: МГУ, факультет ВМК, 2015')
   })
 
-  it('returns only the page headers for a PDF without text', async () => {
+  it('refuses a PDF without text: a scan must not pass for an imported document', async () => {
     const p = await put('empty.pdf', makePdf({ pages: [[], []] }))
-    expect(await extractText(p)).toBe(page(1, '') + '\n\n' + page(2, ''))
+    await expect(extractText(p)).rejects.toThrow(
+      t('В документе нет текста: похоже, это скан. Распознайте его в программе с OCR и импортируйте результат или добавьте текст кнопкой «Вставить текст».')
+    )
+  })
+
+  it('imports the pages that have text and names the ones that do not', async () => {
+    const p = await put('partial.pdf', makePdf({ pages: [['Experience'], [], [], ['Education'], []] }))
+    expect(await importDoc(p)).toEqual({
+      text: page(1, 'Experience') + '\n\n' + page(4, 'Education'),
+      warning: t('Страницы без текста пропущены: {list}. Если это сканы, распознайте их в программе с OCR.', { list: '2–3, 5' })
+    })
+    expect(await importDoc(await put('full.pdf', makePdf({ pages: [['Experience']] })))).toEqual({ text: page(1, 'Experience') })
   })
 
   it('rejects a corrupted file', async () => {
