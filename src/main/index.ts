@@ -47,6 +47,7 @@ import { extractText } from './context/importers'
 import { chunkText } from './context/retrieval'
 import { runDiagnostics } from './diagnostics'
 import { exportSession } from './export'
+import { forbiddenSwitch } from './lockdown'
 import { buildReport } from './report'
 import { ensureMicrophone, mediaAccess, openPrivacyPane, screenSources } from './media/permissions'
 import { checkEndpoint, NetGuard } from './net/guard'
@@ -64,6 +65,8 @@ import { SettingsStore } from './storage/settings'
 import { appIcon, trayTemplateIcon } from './util/png'
 import { createDashboard, createOverlay, createPicker, displayProtectionSupported, sanitizeBounds } from './windows/windows'
 
+// Chromium opens the debugging port only after this script has run, so leaving here means it never opens.
+if (forbiddenSwitch(app)) process.exit(1)
 app.setAppUserModelId('app.copilot')
 // I keep runtime data outside OneDrive/Cyrillic paths: whisper.cpp opens model files with ANSI APIs.
 // The app was renamed kairos-m → copilot; I move the old data folder once so settings and models carry over.
