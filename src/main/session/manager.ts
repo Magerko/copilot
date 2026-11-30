@@ -54,12 +54,17 @@ interface Inflight {
   questionId: string
   revision: number
   kind: AnswerKind
+  /** Without a single character by this time the stream counts as stuck. */
+  stuckAt: number
   /** I free the budget slot now: abort() settles asynchronously, and a replacement request starts in the same tick. */
   release: () => void
 }
 
 // Long enough to read a short answer out loud; a new question heard sooner waits for the answer key.
 const READ_HOLD_MS = 20_000
+// Faster than the 30 s of a provider timeout, yet longer than a working model takes; a local one may have to be loaded first.
+const STUCK_MS = 10_000
+const STUCK_LOCAL_MS = 20_000
 // With auto-answer each phrase that joins a question starts its answer over; after a few the rest waits for that answer.
 const MAX_REVISIONS = 4
 // A phrase lasts 20 s at most; past this its final has been lost.
@@ -535,13 +540,18 @@ export class SessionManager {
   ): void {
     const [first, ...rest] = kinds
     // Pressed again while it is being written: a second request would only take the slot and the text from the first.
-    if (this.board.answers[first]?.status === 'streaming') return
+    if (this.board.answers[first]?.status === 'streaming' && !this.stuck(first)) return
     // What is left of the previous answer must not take a slot from the new one.
     this.drop((f) => kinds.includes(f.kind))
     this.snap.state = 'generating'
     void this.request(q, first, screen, () => {
       for (const k of rest) void this.request(q, k)
     })
+  }
+
+  private stuck(kind: AnswerKind): boolean {
+    const now = this.d.now()
+    return !this.board.answers[kind]?.text && [...this.inflight.values()].some((f) => f.kind === kind && now >= f.stuckAt)
   }
 
   private async request(
@@ -654,7 +664,8 @@ export class SessionManager {
         return this.d.budget.end(slot.cfg.id, slot.model, slot.isLocal, usage)
       }
       this.d.budget.begin()
-      this.inflight.set(answerId, { ctrl, questionId: q.questionId, revision: q.revision, kind, release: () => void release(null) })
+      const stuckAt = this.d.now() + (target.isLocal ? STUCK_LOCAL_MS : STUCK_MS)
+      this.inflight.set(answerId, { ctrl, questionId: q.questionId, revision: q.revision, kind, stuckAt, release: () => void release(null) })
       this.syncHeld()
       let text = ''
       let ev: AnswerEvent = { ...base, provider: target.cfg.id, model: target.model }

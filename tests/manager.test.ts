@@ -43,6 +43,7 @@ interface SetupOpts {
   autoAnswer?: boolean
   settleSpeech?: (sources: Source[]) => SpeechWait
   now?: () => number
+  timeoutMs?: number
 }
 
 function setup(opts: SetupOpts = {}) {
@@ -60,7 +61,7 @@ function setup(opts: SetupOpts = {}) {
     baseUrl: 'http://127.0.0.1:1',
     hasKey: false,
     allowFallback: false,
-    timeoutMs: 5000
+    timeoutMs: opts.timeoutMs ?? 5000
   }
   const adapter = new FakeAdapter((req) => {
     const user = String(req.messages[req.messages.length - 1].content)
@@ -972,6 +973,123 @@ describe('requests while the interviewer goes on talking', () => {
     await tick(300_000)
     // Three restarts at most, and then no more than one answer per reading time while the question may still grow.
     for (const s of [broken, slow, fast]) expect(s.calls()).toBeLessThanOrEqual(10)
+  })
+})
+
+describe('answer-now pressed while the model is stuck', () => {
+  const GC = 'Как работает сборщик мусора в Java?'
+  const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
+  /** Those of the requests that `hang` never give a character. */
+  async function stuck(hang: (nth: number) => boolean, opts: SetupOpts = {}) {
+    const s = setup({ autoAnswer: false, settleSpeech: quiet, local: false, cloudConsent: true, timeoutMs: 30_000, ...opts })
+    const stream = s.adapter.stream.bind(s.adapter)
+    const calls: { aborted: boolean }[] = []
+    const open = new Set<AbortSignal>()
+    let most = 0
+    s.adapter.stream = async function* (req, signal) {
+      const call = { aborted: false }
+      calls.push(call)
+      open.add(signal)
+      most = Math.max(most, [...open].filter((x) => !x.aborted).length)
+      try {
+        if (!hang(calls.length)) {
+          yield* stream(req, signal)
+          return
+        }
+        await new Promise<void>((_, reject) =>
+          signal.addEventListener('abort', () => {
+            call.aborted = true
+            reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+          })
+        )
+      } finally {
+        open.delete(signal)
+      }
+    }
+    s.mgr.start({ mode: 'live' })
+    heard(s.mgr, GC, 0, 2000)
+    s.mgr.answerNow('say', 'hotkey')
+    await tick(0)
+    const press = async () => {
+      s.mgr.answerNow('say', 'hotkey')
+      await tick(0)
+    }
+    return { ...s, calls, press, most: () => most }
+  }
+
+  it('asks again and drops the stuck stream', async () => {
+    const { mgr, calls, press, most } = await stuck((n) => n === 1)
+    await tick(9900)
+    await press()
+    expect(calls).toHaveLength(1)
+    await tick(200)
+    await press()
+    expect(calls[0].aborted).toBe(true)
+    expect(mgr.snap.state).toBe('generating')
+    await tick(1000)
+    expect(mgr.snap.answers.say).toMatchObject({ status: 'done', text: `answer for ${GC}` })
+    expect(mgr.snap.answers.points?.status).toBe('done')
+    expect(mgr.snap.state).toBe('answer_ready')
+    expect(calls).toHaveLength(3)
+    expect(most()).toBeLessThanOrEqual(2)
+  })
+
+  it('however often it is pressed, a stuck model gets one request in 10 s and never two at a time', async () => {
+    const { mgr, calls, press, most } = await stuck(() => true)
+    for (let ms = 0; ms < 60_000; ms += 200) {
+      await press()
+      await tick(200)
+    }
+    // Retries of the provider timeout included.
+    expect(calls.length).toBeLessThanOrEqual(7)
+    expect(most()).toBe(1)
+    expect(mgr.snap.answers.say?.status).toBe('streaming')
+  })
+
+  it('a stream that has given a character is never dropped, a local one gets twice the time', async () => {
+    const writing = await stuck(() => false, { delayMs: 12_000 })
+    await tick(13_000)
+    expect(writing.mgr.snap.answers.say).toMatchObject({ status: 'streaming', text: 'answer ' })
+    await writing.press()
+    await tick(180_000)
+    expect(writing.mgr.snap.answers.say).toMatchObject({ status: 'done', text: `answer for ${GC}` })
+    expect(writing.calls).toHaveLength(2)
+
+    const local = await stuck((n) => n === 1, { local: true })
+    await tick(15_000)
+    await local.press()
+    expect(local.calls).toHaveLength(1)
+    await tick(5100)
+    await local.press()
+    expect(local.calls[0].aborted).toBe(true)
+  })
+
+  it('is judged by its own stream, not by another one', async () => {
+    const { mgr, calls } = await stuck((n) => n > 1)
+    await tick(12_000)
+    expect(mgr.snap.answers).toMatchObject({ say: { status: 'done' }, points: { status: 'streaming' } })
+    mgr.answerNow('deep', 'manual')
+    await tick(1000)
+    mgr.answerNow('deep', 'manual')
+    await tick(0)
+    expect(calls).toHaveLength(3)
+  })
+
+  it('«more» that is stuck is asked again as well', async () => {
+    const { mgr, calls } = await stuck((n) => n === 3)
+    await tick(1000)
+    expect(mgr.snap.answers.points?.status).toBe('done')
+    for (const ms of [5000, 5100, 1000]) {
+      mgr.answerNow('deep', 'manual')
+      await tick(ms)
+    }
+    expect(mgr.snap.answers.deep?.status).toBe('done')
+    expect(calls.map((c) => c.aborted)).toEqual([false, false, true, false])
+    expect(mgr.snap.answers.say?.status).toBe('done')
   })
 })
 

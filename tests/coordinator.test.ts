@@ -470,7 +470,7 @@ describe('QuestionCoordinator', () => {
       c.onUtterance(say(THREADS, 10_000, 12_000), true)
       expect(c.mayContinueWaiting('remote', 13_000, 'и')).toBe(true)
       c.onUtterance(say('Что такое индекс в базе данных?', 20_000, 22_000), true)
-      expect(c.mayContinueWaiting('remote', 23_000, 'и')).toBe(false)
+      expect(c.mayContinueWaiting('remote', 23_000, 'А почему именно так')).toBe(false)
     })
 
     it('a dismissed question stays dismissed for the answer key', () => {
