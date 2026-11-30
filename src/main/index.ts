@@ -444,7 +444,8 @@ async function beginRegion(): Promise<void> {
   const cursor = screen.getCursorScreenPoint()
   const display = screen.getDisplayNearestPoint(cursor)
   const overlayWasVisible = !!overlay?.isVisible()
-  const protectedOverlay = s().overlay.protect && displayProtectionSupported()
+  // On macOS the flag is no promise, so there I hide the hints before a screenshot anyway.
+  const protectedOverlay = s().overlay.protect && displayProtectionSupported() && process.platform !== 'darwin'
   if (overlayWasVisible && !protectedOverlay) overlay!.hide()
   try {
     const size = { width: Math.round(display.size.width * display.scaleFactor), height: Math.round(display.size.height * display.scaleFactor) }
@@ -959,6 +960,10 @@ app.whenReady().then(() => {
 })
 
 app.on('second-instance', showDashboard)
+// macOS only: a click on the Dock icon or a relaunch while the window is hidden to the tray.
+app.on('activate', () => {
+  if (dashboard) showDashboard()
+})
 app.on('before-quit', () => {
   systemAudio.stopAll()
   quitting = true

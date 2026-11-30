@@ -186,6 +186,48 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     'Якщо під час перевірки тиша, хоча звук грає, перевірте, чи ввімкнено Copilot у цьому списку.',
     '如果正在播放声音但检测为无声，请查看 Copilot 是否已在此列表中打开。'
   ],
+  'Хранилище ключей (Связка ключей)': ['Key storage (Keychain)', 'Сховище ключів (В’язка ключів)', '密钥存储（钥匙串）'],
+  'Ключи шифруются системой macOS под вашей учётной записью': [
+    'Keys are encrypted by macOS under your user account',
+    'Ключі шифруються системою macOS під вашим обліковим записом',
+    '密钥由 macOS 使用您的用户帐户加密'
+  ],
+  'Системный флаг NSWindowSharingNone доступен. Результат зависит от способа захвата — проверьте у получателя: начните демонстрацию экрана и попросите собеседника сказать, видно ли окно подсказок.': [
+    'The NSWindowSharingNone system flag is available. The result depends on the capture method — check on the receiving side: start screen sharing and ask the other person whether the hint window is visible.',
+    'Системний прапорець NSWindowSharingNone доступний. Результат залежить від способу захоплення — перевірте в отримувача: почніть демонстрацію екрана й попросіть співрозмовника сказати, чи видно вікно підказок.',
+    '系统标志 NSWindowSharingNone 可用。结果取决于捕获方式 — 请在接收方检查：开始屏幕共享，并让对方说明是否能看到提示窗口。'
+  ],
+  'Системное шифрование (Связка ключей) недоступно — ключ не сохранён': [
+    'System encryption (Keychain) is unavailable — the key was not saved',
+    'Системне шифрування (В’язка ключів) недоступне — ключ не збережено',
+    '系统加密（钥匙串）不可用 — 密钥未保存'
+  ],
+  'Ключ шифруется macOS (Связка ключей) и не попадает в настройки, логи и экспорт.': [
+    'The key is encrypted by macOS (Keychain) and never ends up in settings, logs or exports.',
+    'Ключ шифрується macOS (В’язка ключів) і не потрапляє в налаштування, журнали й експорт.',
+    '密钥由 macOS（钥匙串）加密，不会出现在设置、日志和导出中。'
+  ],
+  'ключ зашифрован': ['key encrypted', 'ключ зашифровано', '密钥已加密'],
+  'Это системный флаг macOS (NSWindowSharingNone), и программы на ScreenCaptureKit могут его не учитывать. Он': [
+    'This is a macOS system flag (NSWindowSharingNone), and programs built on ScreenCaptureKit may ignore it. It',
+    'Це системний прапорець macOS (NSWindowSharingNone), і програми на ScreenCaptureKit можуть його не враховувати. Він',
+    '这是 macOS 系统标志（NSWindowSharingNone），基于 ScreenCaptureKit 的程序可能会忽略它。它'
+  ],
+  'На macOS ни один способ захвата нами не проверен — проверьте сами по шагам выше.': [
+    'On macOS we have not checked any capture method — check it yourself with the steps above.',
+    'На macOS ми не перевірили жодного способу захоплення — перевірте самі за кроками вище.',
+    '在 macOS 上我们尚未验证任何捕获方式 — 请按上述步骤自行检查。'
+  ],
+  'Тот же системный флаг. Если на звонке попросят показать экран, окна Copilot могут не попасть в поток — но вы их видите. Не гарантия: зависит от программы захвата.': [
+    'The same system flag. If you are asked to share your screen on a call, Copilot windows may stay out of the stream — but you still see them. Not a guarantee: it depends on the capture program.',
+    'Той самий системний прапорець. Якщо під час дзвінка попросять показати екран, вікна Copilot можуть не потрапити в потік — але ви їх бачите. Не гарантія: залежить від програми захоплення.',
+    '同一个系统标志。如果通话中被要求共享屏幕，Copilot 的窗口可能不会出现在画面中 — 但您自己能看到。这不是保证：取决于捕获程序。'
+  ],
+  '. Ключи — в отдельном файле, зашифрованном macOS (Связка ключей). Сырое аудио не сохраняется.': [
+    '. Keys are in a separate file encrypted by macOS (Keychain). Raw audio is never saved.',
+    '. Ключі — в окремому файлі, зашифрованому macOS (В’язка ключів). Сире аудіо не зберігається.',
+    '。密钥保存在由 macOS（钥匙串）加密的单独文件中。原始音频不会被保存。'
+  ],
   // main/audio
   'Недопустимый ID захвата': ['Invalid capture ID', 'Неприпустимий ID захоплення', '无效的捕获 ID'],
   'Недопустимое устройство вывода': ['Invalid output device', 'Неприпустимий пристрій виводу', '无效的输出设备'],
