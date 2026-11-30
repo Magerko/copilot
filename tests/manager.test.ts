@@ -1303,6 +1303,22 @@ describe('SessionManager', () => {
     expect(adapter.calls).toHaveLength(0)
   })
 
+  it('an empty answer is an error that says so, and it is still paid for', async () => {
+    const { mgr, adapter, db } = setup()
+    const paid = vi.spyOn(db, 'addUsage')
+    adapter.stream = async function* () {
+      yield { type: 'text', text: ' ' }
+      yield { type: 'usage', inputTokens: 10, outputTokens: 220 }
+    }
+    mgr.start({ mode: 'practice' })
+    mgr.askTyped('Что такое индекс в базе данных?')
+    await until(() => mgr.snap.answers.say?.status === 'error' && mgr.snap.answers.points?.status === 'error')
+    expect(mgr.snap.answers.say?.error?.message).toBe(t('Модель вернула пустой ответ'))
+    expect(mgr.snap.state).toBe('error')
+    expect(paid).toHaveBeenCalledTimes(2)
+    expect(paid.mock.calls[0].slice(4, 6)).toEqual([10, 220])
+  })
+
   it('a missing cloud consent is named as such, not as a feature the model lacks', async () => {
     const { mgr } = setup({ local: false, cloudConsent: false })
     mgr.start({ mode: 'practice' })

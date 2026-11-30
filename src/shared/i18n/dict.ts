@@ -558,6 +558,12 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     '未安装 OCR — 请在“诊断”中下载语言数据'
   ],
   // main/session
+  'Модель вернула пустой ответ': ['The model returned an empty answer', 'Модель повернула порожню відповідь', '模型返回了空回答'],
+  'лимит мог уйти на размышления — повторите или выберите другую модель': [
+    'the limit may have gone on thinking — try again or choose another model',
+    'ліміт міг піти на міркування — повторіть або виберіть іншу модель',
+    '额度可能已被思考过程用完 — 请重试或选择其他模型'
+  ],
   'Отправка в облако не разрешена': ['Sending to the cloud is not allowed', 'Надсилання в хмару не дозволено', '不允许发送到云端'],
   'включите её в «Приватность» или выберите локальную модель': [
     'enable it in «Privacy» or choose a local model',

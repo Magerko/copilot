@@ -717,7 +717,15 @@ export class SessionManager {
         const cost = release(res.usage)
         ev = { ...ev, text: res.text, status: 'done', latencyMs: res.latencyMs, firstTokenMs: res.firstTokenMs, usage: res.usage, usageCostUsd: cost }
         this.d.db.addUsage(this.d.newId(), this.persist ? q.sessionId : null, target.cfg.id, target.model, res.usage.inputTokens, res.usage.outputTokens, cost)
-        this.d.outcome?.(target.cfg.id, target.model, true)
+        this.d.outcome?.(target.cfg.id, target.model, !!res.text.trim())
+        if (!res.text.trim()) {
+          // It has been paid for, but a silent «done» with nothing to read looks like a hang.
+          const error = { ...appError('unknown', t('лимит мог уйти на размышления — повторите или выберите другую модель')), message: t('Модель вернула пустой ответ') }
+          this.d.log('answer_empty', { provider: target.cfg.id, model: target.model, kind, usage: res.usage })
+          this.finish({ ...ev, status: 'error', error }, publish)
+          onFirstToken?.()
+          return
+        }
         this.finish(ev, publish)
         if (kind === 'say' || kind === 'screen') this.coord?.markAnswered(q.questionId, q.revision)
         return
