@@ -21,8 +21,6 @@ export interface RunOptions {
   baseDelayMs?: number
   idleMs?: number
   sleep?: (ms: number) => Promise<void>
-  /** Asked before each retry: every one is a request of its own for the rate limit. */
-  mayRetry?: () => boolean
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -95,7 +93,6 @@ export async function runStream(adapter: ProviderAdapter, req: ChatRequest, sign
       lastErr = err
       if (!isRetryable(err) || attempt === retries) throw new ProviderError(err)
       await sleep(Math.min(5000, err.retryAfterMs ?? (opts.baseDelayMs ?? 600) * 2 ** attempt))
-      if (!signal.aborted && opts.mayRetry && !opts.mayRetry()) throw new ProviderError(err)
     } finally {
       signal.removeEventListener('abort', onAbort)
     }
