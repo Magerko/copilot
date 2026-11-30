@@ -104,6 +104,41 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   'whisper-server не ответил за 60 с': ['whisper-server did not respond within 60 s', 'whisper-server не відповів за 60 с', 'whisper-server 60 秒内无响应'],
   ' (код {exitCode})': [' (code {exitCode})', ' (код {exitCode})', '（代码 {exitCode}）'],
   ' — вывод: {v}': [' — output: {v}', ' — вивід: {v}', ' — 输出：{v}'],
+  // macOS
+  'Движок whisper-server не найден. Установите его в Терминале командой «brew install whisper-cpp» (нужен Homebrew, brew.sh), затем нажмите кнопку ещё раз.': [
+    'The whisper-server engine was not found. Install it in Terminal with “brew install whisper-cpp” (needs Homebrew, brew.sh), then press the button again.',
+    'Рушій whisper-server не знайдено. Установіть його в Терміналі командою «brew install whisper-cpp» (потрібен Homebrew, brew.sh), потім натисніть кнопку ще раз.',
+    '未找到 whisper-server 引擎。请在“终端”中运行 brew install whisper-cpp 安装（需要 Homebrew，brew.sh），然后再次点击按钮。'
+  ],
+  'Распознавание не успевает за речью, пропущено фраз: {n}. Выберите модель поменьше в «Настройки → Распознавание».': [
+    'Speech recognition cannot keep up, phrases skipped: {n}. Choose a smaller model in «Settings → Recognition».',
+    'Розпізнавання не встигає за мовленням, пропущено фраз: {n}. Виберіть меншу модель у «Налаштування → Розпізнавання».',
+    '语音识别跟不上语速，已跳过 {n} 句。请在“设置 → 语音识别”中选择更小的模型。'
+  ],
+  'не загрузилась библиотека whisper.cpp — переустановите движок в Терминале: brew reinstall whisper-cpp': [
+    'a whisper.cpp library failed to load — reinstall the engine in Terminal: brew reinstall whisper-cpp',
+    'не завантажилася бібліотека whisper.cpp — перевстановіть рушій у Терміналі: brew reinstall whisper-cpp',
+    'whisper.cpp 的库加载失败 — 请在“终端”中重新安装引擎：brew reinstall whisper-cpp'
+  ],
+  'Быстрый': ['Fast', 'Швидкий', '快速'],
+  '≈150 МБ': ['≈150 MB', '≈150 МБ', '≈150 MB'],
+  'Самая лёгкая модель.': ['The lightest model.', 'Найлегша модель.', '最轻量的模型。'],
+  'Точнее': ['More accurate', 'Точніше', '更准确'],
+  '≈490 МБ': ['≈490 MB', '≈490 МБ', '≈490 MB'],
+  'Медленнее, но лучше на акцентах.': ['Slower, but better with accents.', 'Повільніше, але краще з акцентами.', '较慢，但对口音识别更好。'],
+  'Максимум': ['Maximum', 'Максимум', '最高'],
+  '≈580 МБ': ['≈580 MB', '≈580 МБ', '≈580 MB'],
+  'Large v3 Turbo — лучшая точность. Первый запуск прогревается.': [
+    'Large v3 Turbo — the best accuracy. The first start warms up.',
+    'Large v3 Turbo — найкраща точність. Перший запуск прогрівається.',
+    'Large v3 Turbo — 准确度最高。首次启动需要预热。'
+  ],
+  'На macOS движок ставится отдельно, в Терминале:': [
+    'On macOS the engine is installed separately, in Terminal:',
+    'На macOS рушій установлюється окремо, у Терміналі:',
+    '在 macOS 上需要在“终端”中单独安装引擎：'
+  ],
+  'Модель приложение скачает само.': ['The app downloads the model itself.', 'Модель застосунок завантажить сам.', '模型由应用自动下载。'],
   // main/audio
   'Недопустимый ID захвата': ['Invalid capture ID', 'Неприпустимий ID захоплення', '无效的捕获 ID'],
   'Недопустимое устройство вывода': ['Invalid output device', 'Неприпустимий пристрій виводу', '无效的输出设备'],

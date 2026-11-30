@@ -2,12 +2,12 @@ import { t, tk } from '@shared/i18n'
 import { LOOPBACK_REASON } from '@shared/loopback'
 import { useEffect, useState } from 'react'
 import type { AsrPreflightIssue, AsrStatus, EndOfSpeech, Lang, PlaybackDevice, Source } from '@shared/types'
-import { api } from '../../lib/api'
+import { api, isMac } from '../../lib/api'
 import { probeLevel } from '../../lib/audio'
 import type { Ctx } from '../App'
 import { ErrorText, Meter, ReportActions, Toggle } from '../ui'
 
-const ASR_OPTIONS = [
+const WIN_ASR_OPTIONS = [
   { backend: 'cpu' as const, model: 'base', title: tk('Быстрый (процессор)'), size: tk('≈160 МБ'), note: tk('≈1 с на фразу на CPU. Подходит всем.') },
   {
     backend: 'cpu' as const,
@@ -24,6 +24,21 @@ const ASR_OPTIONS = [
     note: tk('≈0.1 с на фразу и лучшая точность. Первый запуск прогревается до 30 с.')
   }
 ]
+
+// whisper.cpp runs on Metal whatever the backend is called, so I keep 'cpu' as the stored value and offer no CUDA.
+const MAC_ASR_OPTIONS = [
+  { backend: 'cpu' as const, model: 'base', title: tk('Быстрый'), size: tk('≈150 МБ'), note: tk('Самая лёгкая модель.') },
+  { backend: 'cpu' as const, model: 'small', title: tk('Точнее'), size: tk('≈490 МБ'), note: tk('Медленнее, но лучше на акцентах.') },
+  {
+    backend: 'cpu' as const,
+    model: 'turbo',
+    title: tk('Максимум'),
+    size: tk('≈580 МБ'),
+    note: tk('Large v3 Turbo — лучшая точность. Первый запуск прогревается.')
+  }
+]
+
+const ASR_OPTIONS = isMac ? MAC_ASR_OPTIONS : WIN_ASR_OPTIONS
 
 // A fixed language is ~1.5× faster on CPU (spike S2, audit 2026-10-28) and never turns speech into a translation.
 export function AsrLangOptions() {
@@ -44,7 +59,7 @@ export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus |
   const [blocked, setBlocked] = useState<{ backend: 'cpu' | 'cuda'; model: string; issues: AsrPreflightIssue[] } | null>(null)
   const [warnings, setWarnings] = useState<AsrPreflightIssue[]>([])
   useEffect(() => {
-    void api.hasNvidia().then(setNvidia)
+    if (!isMac) void api.hasNvidia().then(setNvidia)
   }, [])
   const cur = ctx.settings.asr
   const dl = asr?.download
@@ -67,6 +82,11 @@ export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus |
 
   return (
     <div className="col">
+      {isMac && asr && !asr.binary && (
+        <div className="small muted">
+          {t('На macOS движок ставится отдельно, в Терминале:')} <code>brew install whisper-cpp</code>. {t('Модель приложение скачает само.')}
+        </div>
+      )}
       <div className="asr-grid">
         {ASR_OPTIONS.filter((o) => !compact || o.model !== 'small').map((o) => {
           const active = cur.backend === o.backend && cur.model === o.model

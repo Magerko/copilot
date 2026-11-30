@@ -1,7 +1,7 @@
 import { t } from '@shared/i18n'
 import type { AsrStatus, Lang, Source, TranscriptSegment } from '@shared/types'
 import type { FetchFn } from '../providers/adapter'
-import { AsrAssets, MODELS, type AsrBackend } from './assets'
+import { AsrAssets, MAC_INSTALL_HINT, MODELS, type AsrBackend } from './assets'
 import type { SileroGate } from './silero'
 import { applyVocabulary, diagnoseWhisperFailure, isHallucination, stripTags, WhisperSidecar, type WhisperResult } from './whisper'
 
@@ -152,7 +152,9 @@ export class AsrManager {
       this.st = {
         ...this.st,
         error: !server
-          ? t('Не установлен движок распознавания')
+          ? process.platform === 'darwin'
+            ? t(MAC_INSTALL_HINT)
+            : t('Не установлен движок распознавания')
           : t('Нет модели {v}', { v: MODELS[this.cfg.model] ? t(MODELS[this.cfg.model].label) : this.cfg.model })
       }
       this.refreshStatus()
@@ -275,9 +277,11 @@ export class AsrManager {
     this.dropped += dropped
     this.ev.log('asr_backlog_drop', { dropped, total: this.dropped, backlogMs: Math.round(backlogMs), model: this.cfg.model, backend: this.cfg.backend })
     this.ev.notice?.(
-      t('Распознавание не успевает за речью, пропущено фраз: {n}. Выберите модель поменьше или движок CUDA в «Настройки → Распознавание».', {
-        n: this.dropped
-      })
+      process.platform === 'darwin'
+        ? t('Распознавание не успевает за речью, пропущено фраз: {n}. Выберите модель поменьше в «Настройки → Распознавание».', { n: this.dropped })
+        : t('Распознавание не успевает за речью, пропущено фраз: {n}. Выберите модель поменьше или движок CUDA в «Настройки → Распознавание».', {
+            n: this.dropped
+          })
     )
   }
 

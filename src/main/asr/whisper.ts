@@ -123,8 +123,12 @@ export interface SidecarOptions {
 
 // Maps a whisper-server startup crash to an actionable hint. Windows reports exception codes as a signed
 // int32, so I normalize to unsigned before matching the well-known NTSTATUS values.
-export function diagnoseWhisperFailure(exitCode: number | null, lines: string[]): string | null {
+export function diagnoseWhisperFailure(exitCode: number | null, lines: string[], platform: NodeJS.Platform = process.platform): string | null {
   const text = lines.join('\n').toLowerCase()
+  const mac = platform === 'darwin'
+  // Homebrew upgrades ggml separately, and an engine linked against the old version stops loading.
+  if (mac && /library not loaded|symbol not found/.test(text))
+    return t('не загрузилась библиотека whisper.cpp — переустановите движок в Терминале: brew reinstall whisper-cpp')
   const u = (exitCode ?? 0) >>> 0
   if (/msvcp140|vcruntime140|vcomp140|the code execution cannot proceed|не удалось запустить/.test(text) || u === 0xc0000135)
     return t('не хватает Microsoft Visual C++ Redistributable (x64) — установите его с сайта Microsoft и перезапустите')
@@ -132,7 +136,8 @@ export function diagnoseWhisperFailure(exitCode: number | null, lines: string[])
     return t('процессор, похоже, без нужных инструкций (AVX) — на старом CPU whisper.cpp может не запускаться')
   if (/cuda|cublas|nvcuda|cudart|no cuda-capable|cublaslt/.test(text))
     return t('ошибка CUDA/видеокарты — обновите драйвер NVIDIA или выберите CPU-движок в «Настройки → Распознавание»')
-  if (/failed to load model|invalid model|unknown (model )?architecture|bad magic|wrong magic|ggml_|corrupt/.test(text))
+  // The Metal backend logs every step as ggml_metal_*, so on a Mac that prefix says nothing about the model.
+  if (/failed to load model|invalid model|unknown (model )?architecture|bad magic|wrong magic|corrupt/.test(text) || (!mac && /ggml_/.test(text)))
     return t('файл модели повреждён или несовместим — удалите и скачайте модель заново')
   if (/address already in use|eaddrinuse|bind.*fail/.test(text)) return t('порт занят другим процессом — закройте лишние копии и попробуйте снова')
   if (u === 0xc0000005) return t('аварийное завершение (access violation) — возможно, повреждён движок или модель; переустановите распознавание')
