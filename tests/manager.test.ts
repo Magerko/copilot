@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { setLang, t, tMsg } from '@shared/i18n'
+import { setLang, t, tMsg, UI_LANGS } from '@shared/i18n'
 import { LOOPBACK_REASON, SYSTEM_FALLBACK, SYSTEM_FALLBACK_NOTICE } from '@shared/loopback'
 import type { ChatRequest, Profile, ProviderConfig, Settings, Source, StreamChunk } from '@shared/types'
 import { fallbackNotifier } from '../src/main/audioNotice'
@@ -1301,6 +1301,24 @@ describe('SessionManager', () => {
     mgr.askTyped('Почему вы ушли с прошлой работы?')
     await until(() => mgr.snap.answers.say?.status === 'blocked')
     expect(adapter.calls).toHaveLength(0)
+  })
+
+  it('a missing cloud consent is named as such, not as a feature the model lacks', async () => {
+    const { mgr } = setup({ local: false, cloudConsent: false })
+    mgr.start({ mode: 'practice' })
+    const seen = UI_LANGS.map((l) => {
+      setLang(l)
+      mgr.askTyped(`Почему вы ушли с прошлой работы, ${l}?`)
+      return mgr.snap.answers.say?.error
+    })
+    setLang('ru')
+    expect(seen.map((e) => e?.message)).toContain('Отправка в облако не разрешена')
+    expect(new Set(seen.map((e) => `${e?.message} — ${e?.detail}`)).size).toBe(4)
+    for (const l of UI_LANGS) {
+      setLang(l)
+      for (const e of seen) expect(e?.message).not.toBe(t('Функция не поддерживается моделью'))
+    }
+    setLang('en')
   })
 
   it('a newer question replaces the streaming answer; old text never shows up', async () => {

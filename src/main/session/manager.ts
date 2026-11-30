@@ -71,8 +71,6 @@ const MAX_REVISIONS = 4
 // A phrase lasts 20 s at most; past this its final has been lost.
 const PHRASE_LIMIT_MS = 35_000
 
-const CLOUD_DENIED = tk('Отправка в облако не разрешена — включите её в «Приватность» или выберите локальную модель')
-
 export function msgStatus(state: ComponentStatus['state'], k: string, v?: Record<string, string | number>): ComponentStatus {
   return { state, label: tMsg(k, v), msg: { k, v } }
 }
@@ -637,7 +635,9 @@ export class SessionManager {
       return
     }
     if (!initial.isLocal && !s.consent.cloud) {
-      this.finish({ ...base, status: 'blocked', error: appError('unsupported', t(CLOUD_DENIED)) }, publish)
+      // The heading of 'unsupported' would blame the model.
+      const error = { ...appError('unsupported', t('включите её в «Приватность» или выберите локальную модель')), message: t('Отправка в облако не разрешена') }
+      this.finish({ ...base, status: 'blocked', error }, publish)
       onFirstToken?.()
       return
     }

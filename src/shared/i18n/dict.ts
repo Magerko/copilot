@@ -558,10 +558,11 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     '未安装 OCR — 请在“诊断”中下载语言数据'
   ],
   // main/session
-  'Отправка в облако не разрешена — включите её в «Приватность» или выберите локальную модель': [
-    'Sending to the cloud is not allowed — enable it in «Privacy» or choose a local model',
-    'Надсилання в хмару не дозволено — увімкніть його в «Приватність» або виберіть локальну модель',
-    '不允许发送到云端 — 请在“隐私”中开启，或选择本地模型'
+  'Отправка в облако не разрешена': ['Sending to the cloud is not allowed', 'Надсилання в хмару не дозволено', '不允许发送到云端'],
+  'включите её в «Приватность» или выберите локальную модель': [
+    'enable it in «Privacy» or choose a local model',
+    'увімкніть його в «Приватність» або виберіть локальну модель',
+    '请在“隐私”中开启，或选择本地模型'
   ],
   'Продолжена прошлая сессия — контекст восстановлен.': [
     'Previous session resumed — context restored.',
