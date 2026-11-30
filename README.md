@@ -153,7 +153,7 @@ npm test
 npm run dev       # development
 npm run dist      # installer in release/
 ```
-On a Mac: `npm ci && npm run dist:mac` (the `.dmg` appears in `release/`).
+On a Mac: `npm ci && npm run dist:mac` (the `.dmg` appears in `release/`). `npm run dist:mac:quiet` builds the same app whose processes show as «Audio Monitor» in Activity Monitor, while Finder, Launchpad and the Dock still show Copilot.
 The playback capture helper is compiled with the C# compiler of .NET Framework 4, which ships with Windows.
 Architecture and decisions are in `docs/pipeline/`.
 

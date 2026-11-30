@@ -144,7 +144,7 @@ npm test
 npm run dev       # 开发
 npm run dist      # 安装程序输出到 release/
 ```
-在 Mac 上：`npm ci && npm run dist:mac`（`.dmg` 输出到 `release/`）。
+在 Mac 上：`npm ci && npm run dist:mac`（`.dmg` 输出到 `release/`）。`npm run dist:mac:quiet` 构建同一个应用，其进程在活动监视器中显示为“Audio Monitor”，而在访达、启动台和程序坞中仍显示为 Copilot。
 播放设备音频捕获助手使用 Windows 自带的 .NET Framework 4 C# 编译器构建。
 架构与决策见 `docs/pipeline/`。
 
