@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_COORDINATOR, QuestionCoordinator } from '../src/main/session/coordinator'
 import type { Utterance, VadConfig } from '../src/renderer/lib/audio'
 
 // audio.ts reads the preload bridge at import time; the VAD itself is plain math.
@@ -103,14 +104,96 @@ describe('cutting a phrase for answer-now', () => {
       for (let i = 0; i < n; i++) vad.push(make(f), f++ * 20)
     }
     const cut = (when: 'pause' | 'now' | 'never') => {
-      const c = { done: false }
-      void vad.cut(when).then(() => (c.done = true))
+      const c: { done: boolean; cut?: boolean } = { done: false }
+      void vad.cut(when).then((cut) => Object.assign(c, { done: true, cut }))
       return c
     }
     feed(50, silence)
     return { vad, finals, talk: (n: number) => feed(n, speech), hush: (n: number) => feed(n, silence), cut }
   }
   const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms)
+
+  it('tells a phrase cut short from one that was not', async () => {
+    const speaking = () => {
+      const p = phrase()
+      p.talk(50)
+      return p
+    }
+    const results: Record<string, boolean | undefined> = {}
+    const check = async (name: string, c: { cut?: boolean }) => {
+      await tick()
+      results[name] = c.cut
+    }
+    const a = speaking()
+    const waited = a.cut('pause')
+    a.hush(mod.CUT_PAUSE_FRAMES)
+    await check('at a pause', waited)
+    const b = speaking()
+    const limited = b.cut('pause')
+    await tick(mod.CUT_LIMIT_MS)
+    await check('at the limit', limited)
+    const c = speaking()
+    c.hush(mod.CUT_PAUSE_FRAMES)
+    await check('in a pause', c.cut('pause'))
+    const d = speaking()
+    const hurried = d.cut('pause')
+    d.cut('now')
+    await check('hurried', hurried)
+    const e = speaking()
+    const dropped = e.cut('pause')
+    e.cut('never')
+    await check('dropped', dropped)
+    const f = speaking()
+    f.hush(60)
+    await check('after the phrase', f.cut('pause'))
+    const g = phrase()
+    g.talk(5)
+    const noise = g.cut('pause')
+    g.hush(mod.CUT_PAUSE_FRAMES)
+    await check('noise', noise)
+    expect(results).toEqual({
+      'at a pause': true,
+      'at the limit': true,
+      'in a pause': true,
+      hurried: true,
+      dropped: false,
+      'after the phrase': false,
+      noise: false
+    })
+  })
+
+  it.each([
+    [250, true],
+    [400, true],
+    [800, true],
+    [1500, true],
+    [2500, false]
+  ])('the rest of a phrase cut at a pause of %d ms is its tail: %s', async (pauseMs, isTail) => {
+    vi.useFakeTimers()
+    const heard: { startMs: number; endMs: number }[] = []
+    let f = 0
+    const vad = new mod.Vad(
+      () => {},
+      (u) => heard.push({ startMs: u.startAt, endMs: f * 20 })
+    )
+    const feed = (n: number, make: (i: number) => Float32Array) => {
+      for (let i = 0; i < n; i++, f++) vad.push(make(f), f * 20)
+    }
+    feed(50, silence)
+    feed(50, speech)
+    void vad.cut('pause')
+    feed(pauseMs / 20, silence)
+    feed(50, speech)
+    feed(60, silence)
+    expect(heard).toHaveLength(2)
+
+    const c = new QuestionCoordinator('s', DEFAULT_COORDINATOR, () => 'id')
+    c.onUtterance({ source: 'remote', text: 'Когда вы используете блокировки', ...heard[0] })
+    c.manual('hotkey')
+    c.phraseCut()
+    const d = c.onUtterance({ source: 'remote', text: 'в базе', ...heard[1] }, true, 'tail')
+    expect(d.type === 'revise' && d.tail).toBe(isTail)
+  })
 
   it('waits for a 240 ms pause, not for the end of the phrase', async () => {
     const { finals, talk, hush, cut } = phrase()
@@ -251,7 +334,11 @@ describe('end of speech setting', () => {
   it('a 500 ms pause splits the phrase only in fast mode', () => {
     const phrase = (cfg: VadConfig) => {
       const finals: Utterance[] = []
-      const vad = new mod.Vad(() => {}, (u) => finals.push(u), cfg)
+      const vad = new mod.Vad(
+        () => {},
+        (u) => finals.push(u),
+        cfg
+      )
       let f = 0
       for (let i = 0; i < 50; i++) vad.push(silence(), f++ * 20)
       for (let i = 0; i < 100; i++) vad.push(speech(i), f++ * 20)
