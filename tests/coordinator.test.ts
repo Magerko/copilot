@@ -26,6 +26,78 @@ describe('classify', () => {
     expect(classify(text).kind).toBe(kind)
   })
 
+  it.each([
+    'Как вы?',
+    'Как дела?',
+    'Как ты?',
+    'Как вы сегодня?',
+    'Ну как вы там?',
+    'Как вы себя чувствуете?',
+    'Как вы поживаете?',
+    'Как вы добрались?',
+    'Как вы провели выходные?',
+    'Как вы, Иван?',
+    'Здравствуйте, как вы?',
+    'Привет, как дела?',
+    'Як ви?',
+    'Як справи?',
+    'Як ви сьогодні?',
+    'Як ви почуваєтесь?',
+    'Добрий день, як ви?',
+    'How are you?',
+    'How are you doing today?',
+    'Hi John, how are you feeling?',
+    'How are you, John?',
+    'Hello, how are you doing?'
+  ])('greeting: %s', (text) => {
+    expect(classify(text).kind).toBe('small_talk')
+  })
+
+  it.each([
+    'Как вы тестируете API?',
+    'Как вы тестируете API',
+    'Как вы описываете дефект?',
+    'Как вы проводите регрессию?',
+    'Как вы оцениваете задачи?',
+    'Как вы пишете автотесты?',
+    'Как вы относитесь к переработкам?',
+    'Как вы настраиваете кэш?',
+    'Как вы себя проявляете в конфликте?',
+    'Как вы сейчас тестируете релизы?',
+    'Как вы решаете конфликты в команде?',
+    'Как вы, будучи лидом, проводите код-ревью?',
+    'Как ты отлаживаешь утечки памяти?',
+    'Как вы чувствуете себя в роли лида?',
+    'Как вы там настроили мониторинг?',
+    'Хорошо, как вы выбираете базу данных?',
+    'Расскажите, как вы тестируете API',
+    'Как дела с покрытием тестами?',
+    'Как вы провели миграцию базы?',
+    'Как вы сами пишете юнит-тесты?',
+    'Як ви тестуєте API?',
+    'Як ви пишете автотести?',
+    'Як ви оцінюєте задачі?',
+    'Як ви проводите регресію?',
+    'Як ви вирішуєте конфлікти в команді?',
+    'Як ти налагоджуєш витоки памʼяті?',
+    'Як ви зараз деплоїте сервіси?',
+    'Як ви ставитесь до парного програмування?',
+    'Розкажіть, як ви тестуєте API',
+    'Як справи з покриттям тестами?',
+    'How are you testing this?',
+    'How are you handling errors?',
+    'How are you doing code review?',
+    'How are you doing load testing today?',
+    'How are you managing test data?',
+    'So how are you deploying it?',
+    'How are you feeling about on-call duty?',
+    'How are you storing secrets?',
+    'How are you going to scale it?',
+    'How are you all splitting the work?'
+  ])('a real question, not a greeting: %s', (text) => {
+    expect(classify(text)).toEqual({ kind: 'question', confidence: 'high' })
+  })
+
   it('question without question word or mark is only a low-confidence candidate', () => {
     expect(classify('ваш опыт с докером?').confidence).toBe('high')
     expect(classify('ну а докер').kind).not.toBe('question')
