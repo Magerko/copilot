@@ -64,6 +64,25 @@ export class QuestionCoordinator {
   get questions(): QuestionEvent[] {
     return this.history
   }
+  /** The latest question held while an answer is read. */
+  get waiting(): Candidate | null {
+    return this.lastHeld() ?? null
+  }
+
+  /** Whether a phrase that is still being spoken may turn out to be the rest of the waiting question. */
+  mayContinueWaiting(source: Source, startMs: number, partial: string): boolean {
+    const held = this.lastHeld()
+    if (held?.u.source !== source) return false
+    const gap = startMs - held.u.endMs
+    if (gap >= 0 && gap <= this.opts.continuationGapMs) return true
+    const { kind, confidence } = classify(partial)
+    return kind === 'follow_up' && confidence === 'high' && gap <= this.opts.followUpWindowMs
+  }
+
+  private lastHeld() {
+    const floor = this.activeQ?.endMs ?? -1
+    return this.pending.findLast((p) => p.held && p.u.endMs > floor)
+  }
 
   isCurrent(questionId: string, revision: number): boolean {
     return !!this.activeQ && this.activeQ.questionId === questionId && this.activeQ.revision === revision
@@ -170,7 +189,7 @@ export class QuestionCoordinator {
     // Anything heard before the active question is older than it, so it must not replace it.
     const floor = this.activeQ?.endMs ?? -1
     const fresh = this.recent.filter((r) => !r.consumed && r.endMs > floor)
-    const held = this.pending.findLast((p) => p.held && p.u.endMs > floor)
+    const held = this.lastHeld()
     const last = held ?? this.pending.at(-1)
     if (last && last.u.endMs > floor && last.u.endMs >= (fresh.at(-1)?.endMs ?? 0)) return this.confirmCandidate(last.questionId, trigger)
     if (fresh.length) {

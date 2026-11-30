@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLang, t } from '@shared/i18n'
 import type { ChatRequest, Profile, ProviderConfig, Settings, Source, StreamChunk } from '@shared/types'
 import { BudgetManager } from '../src/main/budget/budget'
@@ -17,7 +17,7 @@ class FakeAdapter implements ProviderAdapter {
   calls: ChatRequest[] = []
   constructor(
     private reply: (req: ChatRequest) => string,
-    private delayMs = 2
+    public delayMs = 2
   ) {}
   async listModels() {
     return []
@@ -92,7 +92,7 @@ function setup(opts: SetupOpts = {}) {
     log: () => {},
     settleSpeech: opts.settleSpeech
   })
-  return { mgr, adapter, cloud, db }
+  return { mgr, adapter, cloud, db, settings }
 }
 
 async function until(cond: () => boolean, ms = 2000) {
@@ -428,6 +428,277 @@ describe('answer on screen while the interviewer keeps talking', () => {
     await until(() => done(mgr))
     mgr.askTyped(THREADS)
     expect(mgr.snap.activeQuestion?.text).toBe(THREADS)
+  })
+})
+
+describe('a question held while the answer is read, with auto-answer', () => {
+  const GC = 'Как работает сборщик мусора в Java?'
+  const THREADS = 'Чем отличается процесс от потока?'
+  const INDEX = 'Что такое индекс в базе данных?'
+  const HOLD = 20_000
+  const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms)
+
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
+  /** GC is answered and being read, THREADS has been heard at 5–7 s of the session and waits. */
+  async function waiting(opts: SetupOpts = {}) {
+    const s = setup({ delayMs: 1, settleSpeech: quiet, ...opts })
+    s.mgr.settingsChanged()
+    const id = s.mgr.start({ mode: 'live' })
+    heard(s.mgr, GC, 0, 2000)
+    if (opts.autoAnswer === false) s.mgr.answerNow('say', 'hotkey')
+    await tick(100)
+    expect(s.mgr.snap.answers.points?.status).toBe('done')
+    heard(s.mgr, THREADS, 5000, 7000)
+    expect(s.mgr.snap.candidates).toMatchObject([{ text: THREADS, held: true }])
+    const partial = (text: string, startMs: number, segmentId = `p${startMs}`, source: Source = 'remote') =>
+      s.mgr.onSegment({ sessionId: id, segmentId, source, startMs, endMs: startMs + 1000, text, isFinal: false, lang: null })
+    return { ...s, partial, active: () => s.mgr.snap.activeQuestion?.text, said: () => s.mgr.snap.answers.say?.text }
+  }
+
+  it('is answered once when the reading time is over', async () => {
+    const { mgr, adapter, active, said } = await waiting()
+    const id = mgr.snap.candidates[0].questionId
+    await tick(HOLD - 200)
+    expect(active()).toBe(GC)
+    await tick(300)
+    expect(mgr.snap.activeQuestion).toMatchObject({ questionId: id, text: THREADS, trigger: 'auto' })
+    expect(said()).toBe(`answer for ${THREADS}`)
+    expect(mgr.snap.candidates).toHaveLength(0)
+    await tick(10 * HOLD)
+    expect(adapter.calls).toHaveLength(4)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('the last one is answered, with the rest of it', async () => {
+    const { mgr, adapter, said } = await waiting()
+    heard(mgr, INDEX, 12_000, 13_000)
+    heard(mgr, 'и когда он только мешает', 14_000, 15_000)
+    await tick(HOLD)
+    expect(said()).toBe(`answer for ${INDEX} и когда он только мешает`)
+    expect(mgr.snap.candidates).toHaveLength(0)
+    await tick(10 * HOLD)
+    expect(adapter.calls).toHaveLength(4)
+  })
+
+  it('waits for the end of a phrase that continues it, and for that only', async () => {
+    const a = await waiting()
+    a.partial('и ещё расскажите', 9000)
+    await tick(HOLD + 3000)
+    expect(a.active()).toBe(GC)
+    // The same phrase, clipped: its partial starts later than it did.
+    a.partial('…про корутины в этом же контексте', 14_000, 'p9000')
+    await tick(3000)
+    expect(a.active()).toBe(GC)
+    heard(a.mgr, 'и про корутины в этом же контексте', 9000, 27_000)
+    await tick(100)
+    expect(a.said()).toBe(`answer for ${THREADS} и про корутины в этом же контексте`)
+    expect(a.adapter.calls).toHaveLength(4)
+
+    const late = await waiting()
+    late.partial('У нас вообще большая команда', 16_000)
+    await tick(HOLD)
+    expect(late.active()).toBe(THREADS)
+
+    const followUp = await waiting()
+    followUp.partial('А почему именно так', 16_000)
+    await tick(HOLD)
+    expect(followUp.active()).toBe(GC)
+  })
+
+  it('a continuing phrase that brings no text, or never ends, does not lose the question', async () => {
+    const empty = await waiting()
+    empty.partial('и', 9000)
+    await tick(HOLD + 1000)
+    expect(empty.active()).toBe(GC)
+    heard(empty.mgr, '', 9000, 11_000)
+    await tick(100)
+    expect(empty.active()).toBe(THREADS)
+
+    const lost = await waiting()
+    lost.partial('и', 9000)
+    await tick(43_000)
+    expect(lost.active()).toBe(GC)
+    await tick(1100)
+    expect(lost.active()).toBe(THREADS)
+  })
+
+  it('with auto-answer off only the key answers it', async () => {
+    const { mgr, adapter, active, said } = await waiting({ autoAnswer: false })
+    await tick(10 * HOLD)
+    expect(active()).toBe(GC)
+    expect(adapter.calls).toHaveLength(2)
+    mgr.answerNow('say', 'hotkey')
+    await tick(100)
+    expect(said()).toBe(`answer for ${THREADS}`)
+  })
+
+  it('switching auto-answer off takes it back, switching on gives the time to read', async () => {
+    const { mgr, settings, active } = await waiting()
+    settings.autoAnswer = false
+    mgr.settingsChanged()
+    expect(vi.getTimerCount()).toBe(0)
+    await tick(10 * HOLD)
+    expect(active()).toBe(GC)
+    settings.autoAnswer = true
+    mgr.settingsChanged()
+    await tick(HOLD - 100)
+    // Any other setting changes nothing.
+    mgr.settingsChanged()
+    expect(active()).toBe(GC)
+    await tick(200)
+    expect(active()).toBe(THREADS)
+  })
+
+  it('a switched-off setting wins even if nothing has told about it', async () => {
+    const { settings, active } = await waiting()
+    settings.autoAnswer = false
+    await tick(2 * HOLD)
+    expect(active()).toBe(GC)
+  })
+
+  it('stays silent on pause, and after it the rest of the reading time goes on', async () => {
+    const { mgr, active, partial } = await waiting()
+    await tick(10_000)
+    partial('и ещё', 9000)
+    mgr.pause()
+    expect(vi.getTimerCount()).toBe(0)
+    await tick(10 * HOLD)
+    mgr.pause()
+    expect(active()).toBe(GC)
+    mgr.resume()
+    await tick(HOLD - 10_200)
+    mgr.resume()
+    expect(active()).toBe(GC)
+    await tick(300)
+    expect(active()).toBe(THREADS)
+  })
+
+  it('a phrase that the pause cut off is not waited for after it', async () => {
+    const { mgr, active, partial } = await waiting()
+    partial('и ещё', 9000)
+    mgr.pause()
+    await tick(1000)
+    mgr.resume()
+    await tick(HOLD + 100)
+    expect(active()).toBe(THREADS)
+  })
+
+  it('an answer that came on pause gets all of its time after it', async () => {
+    const { mgr, active } = await waiting()
+    mgr.pause()
+    await tick(10 * HOLD)
+    mgr.editQuestion(INDEX)
+    await tick(100)
+    await tick(HOLD)
+    mgr.resume()
+    await tick(HOLD - 100)
+    expect(active()).toBe(INDEX)
+    await tick(200)
+    expect(active()).toBe(THREADS)
+  })
+
+  it('is dropped by stop, a new session, «next question» and dismissal', async () => {
+    const ends: Record<string, (m: SessionManager) => unknown> = {
+      stop: (m) => m.stop(),
+      panic: (m) => m.panic(),
+      start: (m) => m.start({ mode: 'live' }),
+      next: (m) => m.nextQuestion(),
+      dismiss: (m) => m.dismissCandidate(m.snap.candidates[0].questionId)
+    }
+    for (const [name, end] of Object.entries(ends)) {
+      const { mgr, adapter } = await waiting()
+      end(mgr)
+      expect(vi.getTimerCount(), name).toBe(0)
+      await tick(10 * HOLD)
+      expect(adapter.calls, name).toHaveLength(2)
+    }
+  })
+
+  it('is not answered again after the user had it answered or asked something else', async () => {
+    const acts: Record<string, (m: SessionManager) => unknown> = {
+      key: (m) => m.answerNow('say', 'hotkey'),
+      button: (m) => m.confirmCandidate(m.snap.candidates[0].questionId),
+      typed: (m) => m.askTyped(INDEX),
+      screen: (m) => m.screen(null, 'text', 'explain', false, 'ts')
+    }
+    for (const [name, act] of Object.entries(acts)) {
+      const { mgr, adapter } = await waiting()
+      act(mgr)
+      await tick(100)
+      const calls = adapter.calls.length
+      await tick(10 * HOLD)
+      expect(adapter.calls.length, name).toBe(calls)
+      expect(mgr.snap.candidates, name).toHaveLength(0)
+    }
+  })
+
+  it('an answer asked again or explained gets its own reading time', async () => {
+    const acts: Record<string, (m: SessionManager) => unknown> = {
+      edit: (m) => m.editQuestion(INDEX),
+      deep: (m) => m.answerNow('deep', 'manual')
+    }
+    for (const [name, act] of Object.entries(acts)) {
+      const { mgr, active } = await waiting()
+      await tick(15_000)
+      act(mgr)
+      const before = active()
+      await tick(HOLD - 500)
+      expect(active(), name).toBe(before)
+      await tick(1000)
+      expect(active(), name).toBe(THREADS)
+    }
+  })
+
+  it('does not interrupt an answer that is being written', async () => {
+    const { mgr, adapter, active } = await waiting()
+    await tick(HOLD - 300)
+    adapter.delayMs = 300
+    mgr.answerNow('deep', 'manual')
+    await tick(1000)
+    expect(mgr.snap.answers.deep?.status).toBe('streaming')
+    expect(active()).toBe(GC)
+    await tick(HOLD + 2000)
+    expect(active()).toBe(THREADS)
+  })
+
+  it('when the answer it waited behind fails, it does not wait any more', async () => {
+    const { mgr, adapter, active } = await waiting()
+    const stream = adapter.stream
+    adapter.stream = async function* () {
+      yield* []
+      throw new TypeError('fetch failed')
+    }
+    mgr.editQuestion(INDEX)
+    expect(active()).toBe(INDEX)
+    // Retries included, still far from the reading time.
+    for (let ms = 0; ms < 8000 && mgr.snap.answers.say?.status === 'streaming'; ms += 5) await tick(5)
+    adapter.stream = stream
+    await tick(100)
+    expect(active()).toBe(THREADS)
+  })
+
+  it('a press that waits for the phrase comes first', async () => {
+    const { waits, settleSpeech } = presses()
+    const { mgr, adapter, active, said } = await waiting({ settleSpeech })
+    await tick(HOLD - 200)
+    mgr.answerNow('say', 'hotkey')
+    await tick(1000)
+    expect(active()).toBe(GC)
+    heard(mgr, INDEX, 22_000, 24_000)
+    waits[0].finish()
+    await tick(100)
+    expect(said()).toBe(`answer for ${INDEX}`)
+    expect(adapter.calls).toHaveLength(4)
+  })
+
+  it('a possible question is never answered by itself', async () => {
+    const { mgr, active } = await waiting()
+    mgr.dismissCandidate(mgr.snap.candidates[0].questionId)
+    heard(mgr, 'почему', 12_000, 13_000)
+    await tick(10 * HOLD)
+    expect(active()).toBe(GC)
   })
 })
 

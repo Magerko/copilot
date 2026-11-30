@@ -60,6 +60,8 @@ interface Inflight {
 
 // Long enough to read a short answer out loud; a new question heard sooner waits for the answer key.
 const READ_HOLD_MS = 20_000
+// A phrase lasts 20 s at most; past this its final has been lost.
+const PHRASE_LIMIT_MS = 35_000
 
 const CLOUD_DENIED = tk('Отправка в облако не разрешена — включите её в «Приватность» или выберите локальную модель')
 
@@ -112,6 +114,11 @@ export class SessionManager {
   private press: SpeechWait | null = null
   private requestedId: string | null = null
   private answeredAt = 0
+  private pausedAt = 0
+  private auto = false
+  private heldTimer: ReturnType<typeof setTimeout> | undefined
+  /** Phrases being spoken now, known from their partials. */
+  private phrases: Partial<Record<Source, { id: string; startMs: number; text: string }>> = {}
 
   constructor(private d: SessionDeps) {}
 
@@ -130,6 +137,7 @@ export class SessionManager {
     this.persist = s.history && s.consent.history
     this.startedAt = this.d.now()
     this.answerUserSource = opts.mode === 'practice'
+    this.phrases = {}
     this.coord = new QuestionCoordinator(id, { ...DEFAULT_COORDINATOR, answerUserSource: this.answerUserSource }, this.d.newId)
     this.board.setActive(null)
     this.finals = []
@@ -184,23 +192,38 @@ export class SessionManager {
     this.snap.levels = { user: 0, remote: 0 }
     this.coord = null
     this.startedAt = 0
+    this.syncHeld()
     this.d.emit()
   }
 
   pause(): void {
     if (!this.active) return
     this.cancelPress()
+    if (this.snap.listening) this.pausedAt = this.d.now()
     this.snap.listening = false
     this.snap.state = 'paused'
     this.snap.partial = {}
+    this.phrases = {}
+    this.syncHeld()
     this.d.emit()
   }
 
   resume(): void {
     if (!this.active) return
+    // The reading time stands still on pause, so a waiting question does not jump in the moment the user is back.
+    if (!this.snap.listening) this.answeredAt += this.d.now() - Math.max(this.pausedAt, this.answeredAt)
     this.snap.listening = true
     this.snap.state = this.snap.activeQuestion ? 'answer_ready' : 'listening'
+    this.syncHeld()
     this.d.emit()
+  }
+
+  settingsChanged(): void {
+    const { autoAnswer } = this.d.settings()
+    // What was held until the key was pressed gets its reading time from here, not from an answer given long ago.
+    if (autoAnswer && !this.auto) this.answeredAt = this.d.now()
+    this.auto = autoAnswer
+    this.syncHeld()
   }
 
   /** Emergency stop: I end every stream and request now. */
@@ -240,12 +263,18 @@ export class SessionManager {
       // In a call my own speech is not answered, so I don't surface its partial as the overlay's live question.
       if (seg.source === 'user' && !this.answerUserSource) return
       this.snap.partial = { ...this.snap.partial, [seg.source]: seg.text }
+      // A clipped partial starts later than its phrase.
+      const known = this.phrases[seg.source]
+      this.phrases[seg.source] = { id: seg.segmentId, startMs: known?.id === seg.segmentId ? known.startMs : seg.startMs, text: seg.text }
+      this.syncHeld()
       if (this.snap.state === 'listening' || this.snap.state === 'answer_ready') this.snap.state = 'partial_transcript'
       this.d.emit()
       return
     }
     this.snap.partial = { ...this.snap.partial, [seg.source]: undefined }
+    delete this.phrases[seg.source]
     if (!seg.text.trim()) {
+      this.syncHeld()
       this.d.emit()
       return
     }
@@ -263,6 +292,26 @@ export class SessionManager {
     if (!shown?.text) return false
     if (!this.d.settings().autoAnswer) return true
     return shown.status === 'done' && this.d.now() - this.answeredAt < READ_HOLD_MS
+  }
+
+  /** I set the timer anew after anything that may change whether, when and which waiting question gets answered by itself. */
+  private syncHeld(): void {
+    clearTimeout(this.heldTimer)
+    const waiting = this.coord?.waiting
+    if (!waiting || !this.snap.listening || this.press || !this.d.settings().autoAnswer) return
+    const shown = this.board.answers.say ?? this.board.answers.screen
+    if (shown?.status === 'streaming' || [...this.inflight.values()].some((f) => f.kind !== 'points')) return
+    const now = this.d.now()
+    let at = shown?.status === 'done' ? this.answeredAt + READ_HOLD_MS : now
+    for (const [source, p] of Object.entries(this.phrases) as [Source, { startMs: number; text: string }][]) {
+      if (this.coord!.mayContinueWaiting(source, p.startMs, p.text)) at = Math.max(at, this.startedAt + p.startMs + PHRASE_LIMIT_MS)
+    }
+    this.heldTimer = setTimeout(() => this.answerWaiting(), Math.max(0, at - now))
+  }
+
+  private answerWaiting(): void {
+    const waiting = this.coord?.waiting
+    if (waiting && this.d.settings().autoAnswer) this.handle(this.coord!.confirmCandidate(waiting.questionId, 'auto'), 'auto')
   }
 
   answerNow(kind: AnswerKind = 'say', trigger: 'manual' | 'hotkey' = 'manual'): void {
@@ -295,6 +344,7 @@ export class SessionManager {
   private setPress(press: SpeechWait | null): void {
     this.press = press
     this.snap.answerPending = press !== null
+    this.syncHeld()
     this.d.emit()
   }
 
@@ -433,6 +483,7 @@ export class SessionManager {
       .reverse()
       .map((q) => ({ questionId: q.questionId, text: q.text }))
     this.snap.answers = this.board.answers
+    this.syncHeld()
   }
 
   private syncCost(): void {
@@ -571,6 +622,7 @@ export class SessionManager {
       }
       this.d.budget.begin()
       this.inflight.set(answerId, { ctrl, questionId: q.questionId, revision: q.revision, kind, release: () => void release(null) })
+      this.syncHeld()
       let text = ''
       let ev: AnswerEvent = { ...base, provider: target.cfg.id, model: target.model }
       publish(ev)
@@ -598,10 +650,8 @@ export class SessionManager {
         this.d.db.addUsage(this.d.newId(), this.persist ? q.sessionId : null, target.cfg.id, target.model, res.usage.inputTokens, res.usage.outputTokens, cost)
         this.d.outcome?.(target.cfg.id, target.model, true)
         this.finish(ev, publish)
-        if (kind === 'say' || kind === 'screen') {
-          this.answeredAt = this.d.now()
-          this.coord?.markAnswered(q.questionId, q.revision)
-        }
+        if (kind !== 'points') this.answeredAt = this.d.now()
+        if (kind === 'say' || kind === 'screen') this.coord?.markAnswered(q.questionId, q.revision)
         return
       } catch (e) {
         release(null)
@@ -631,6 +681,7 @@ export class SessionManager {
         return
       } finally {
         this.inflight.delete(answerId)
+        this.syncHeld()
         this.syncCost()
       }
     }

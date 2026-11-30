@@ -201,6 +201,7 @@ function applySettings(prev: Settings | null): void {
   guard.setOffline(st.offline)
   budget.update(st.budget, st.pricing)
   asr.setConfig(asrConfig())
+  sessionMgr.settingsChanged()
   if (!prev || JSON.stringify(prev.shortcuts) !== JSON.stringify(st.shortcuts)) registerShortcuts()
   if (overlay && prev) {
     const o = st.overlay

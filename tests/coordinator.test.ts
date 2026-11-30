@@ -229,6 +229,17 @@ describe('QuestionCoordinator', () => {
       expect(c.candidates.map((x) => x.text)).toEqual(['Что такое индекс в базе данных?'])
     })
 
+    it('only speech of the same person may continue a waiting question', () => {
+      const c = coord(true)
+      c.onUtterance({ source: 'remote', text: 'Чем отличается процесс от потока?', startMs: 0, endMs: 2000 }, true)
+      expect(c.waiting?.text).toBe('Чем отличается процесс от потока?')
+      expect(c.mayContinueWaiting('remote', 3000, 'и')).toBe(true)
+      expect(c.mayContinueWaiting('user', 3000, 'и')).toBe(false)
+      c.dismissCandidate(c.waiting!.questionId)
+      expect(c.waiting).toBeNull()
+      expect(c.mayContinueWaiting('remote', 3000, 'и')).toBe(false)
+    })
+
     it('a new question drops candidates heard before it', () => {
       const c = coord()
       c.onUtterance(say('чем занимались', 0, 1000))
