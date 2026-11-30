@@ -1366,6 +1366,11 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     'вибраний пристрій відтворення недоступний',
     '所选播放设备不可用'
   ],
+  'Собеседника не слышно: выбранное устройство воспроизведения недоступно. Подключите его, и звук вернётся сам; другое устройство из «Настройки → Речь и звук» включится со следующей сессии.': [
+    'The other person cannot be heard: the selected playback device is unavailable. Connect it and the sound comes back by itself; another device from «Settings → Speech & audio» takes effect with the next session.',
+    'Співрозмовника не чути: вибраний пристрій відтворення недоступний. Під’єднайте його, і звук повернеться сам; інший пристрій із «Налаштування → Мова й звук» увімкнеться з наступної сесії.',
+    '听不到对方的声音：所选播放设备不可用。重新连接后声音会自动恢复；在“设置 → 语音与音频”中选择的其他设备将从下一次会话开始生效。'
+  ],
   'помощник loopback.exe не найден': ['the helper loopback.exe was not found', 'помічник loopback.exe не знайдено', '未找到辅助程序 loopback.exe'],
   'помощник loopback.exe не запускается или завершился с ошибкой': [
     'the helper loopback.exe does not start or has failed',

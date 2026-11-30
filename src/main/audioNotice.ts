@@ -1,4 +1,4 @@
-import { SYSTEM_FALLBACK, SYSTEM_FALLBACK_NOTICE } from '@shared/loopback'
+import { DEVICE_LOST_NOTICE, LOOPBACK_REASON, SYSTEM_FALLBACK, SYSTEM_FALLBACK_NOTICE } from '@shared/loopback'
 import type { AppSnapshot, StatusMsg } from '@shared/types'
 
 interface Sessions {
@@ -9,8 +9,8 @@ interface Sessions {
 }
 
 /**
- * The dashboard is minimised during a call, so a fallback to all Windows audio has to reach the overlay too. It is a
- * warning of the session, not an ordinary notice: those come and go beside it.
+ * The dashboard is minimised during a call, so a fallback to all Windows audio and a selected device that is gone have to
+ * reach the overlay too. It is a warning of the session, not an ordinary notice: those come and go beside it.
  */
 export function fallbackNotifier(sessions: Sessions): (m: StatusMsg & { source: string; state: string }) => void {
   let shown: string | null = null
@@ -36,6 +36,8 @@ export function fallbackNotifier(sessions: Sessions): (m: StatusMsg & { source: 
     } else if (m.state === 'ok' || m.state === 'off') {
       // The selected device (or no capture at all) again: the warning no longer holds.
       drop()
+    } else if (m.state === 'error' && m.v?.msg === LOOPBACK_REASON.device) {
+      if (sessions.snap.sessionId) show({ k: DEVICE_LOST_NOTICE })
     } else if (m.state === 'error' && shown !== null) {
       // Nothing is captured any more, and saying that everything is would be false.
       show({ k: m.k, v: m.v })
