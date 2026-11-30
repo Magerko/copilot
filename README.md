@@ -5,7 +5,7 @@
 [![CI](https://github.com/Magerko/copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/Magerko/copilot/actions/workflows/ci.yml)
 
 Listens to a conversation, transcribes speech locally, notices questions and shows a short
-answer in a small overlay, grounded in the documents you uploaded. Windows.
+answer in a small overlay, grounded in the documents you uploaded. Windows; macOS on Apple Silicon is experimental (see below).
 
 ## Features
 - Local speech recognition (whisper.cpp): audio never goes to the network and is never written to disk.
@@ -18,6 +18,7 @@ answer in a small overlay, grounded in the documents you uploaded. Windows.
   not every capture program honours it).
 - The other person's audio can come from all of Windows or from a specific playback device.
 - Interface in English, Russian, Ukrainian and Simplified Chinese; speech recognition in Russian, Ukrainian and English.
+- Interview type in a profile: HR / behavioral, Backend, Frontend, DevOps / SRE, QA / testing, System Design, Coding interview, Work meeting.
 - Minimize to tray, emergency stop, resume the previous session.
 - Spending tracking for paid models and limits in the settings. Offline mode blocks external calls.
 - No account and no server of our own.
@@ -45,7 +46,7 @@ The screenshots show the Russian interface.
 - Microsoft Visual C++ Redistributable 2015–2022 (x64) — `vc_redist.x64.exe` from Microsoft.
 - Memory: about 450 MB for the app itself when idle, plus the speech recognition server while
   it runs (see the table below). The server stops after 3 minutes without work.
-- Disk: the 0.3.0 installer is about 229 MB (0.1.0 was 145 MB: since 0.2.0 it carries the Silero voice detector, and its ONNX runtime ships native libraries for several platforms); models and the engine are downloaded separately (see the table).
+- Disk: the installer is about 229 MB (0.1.0 was 145 MB: since 0.2.0 it carries the Silero voice detector, and its ONNX runtime ships native libraries for several platforms); models and the engine are downloaded separately (see the table).
 - Optional: an NVIDIA GPU for the "Maximum" option. The CUDA build of whisper.cpp ships its own
   CUDA runtime, only the NVIDIA driver is needed.
 - Headphones are recommended: they keep the other person's voice out of your microphone.
@@ -73,6 +74,15 @@ Click **More info → Run anyway**. Only download the installer from this reposi
 Data lives in `%APPDATA%\copilot` and is kept when you uninstall; keys are encrypted with DPAPI
 under your Windows account and have to be entered again on another computer.
 
+## macOS (experimental)
+- Apple Silicon only (arm64), macOS 14.2 or newer. Intel Macs are not supported.
+- Download the `.dmg` from [Releases](https://github.com/Magerko/copilot/releases).
+- Speech recognition uses whisper.cpp from Homebrew: `brew install whisper-cpp`.
+- The app is not signed by Apple. On the first launch open **System Settings → Privacy & Security** and press **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/Copilot.app`.
+- Permissions: **Microphone** and **Screen & System Audio Recording**. After installing a new version macOS may ask for them, and for Keychain access, again.
+- Status: the build and launch were checked on a GitHub server; sound, permissions and recognition have not been checked on a real Mac. Please report problems in [Issues](https://github.com/Magerko/copilot/issues).
+- Build: `npm ci && npm run dist:mac`.
+
 ## First run
 1. Language → audio (microphone and system audio) → speech recognition (≈160 MB download).
 2. Model: [Ollama](https://ollama.com) is picked up automatically, otherwise choose a provider and enter a key.
@@ -89,6 +99,8 @@ under your Windows account and have to be entered again on another computer.
 | Emergency stop | `Ctrl+Alt+Backspace` |
 
 Shortcuts are recorded by the physical key, so you can set them in any keyboard layout.
+
+**Answer now** takes the question being spoken at that moment: it waits for a short pause (no longer than 2 s) and for recognition. An answer already shown is not rewritten: a new question waits. With auto-answer it is answered after a 20 s reading window; without auto-answer, press the key.
 
 ## FAQ
 **"whisper-server exited on startup" with any model.**
@@ -107,6 +119,7 @@ recognition state and a technical log — no keys and no conversation text.
 In **Settings → Speech & audio** choose the playback device the call goes to (headphones, speakers,
 a virtual mixer channel such as Chat in SteelSeries Sonar) and use **Can it hear the other person?**
 to check. "Automatic" captures all Windows audio, as before.
+If `loopback.exe` does not start, the session switches to all Windows audio by itself and shows the reason; the selected device is not changed in the settings. If the selected device is unplugged, the app waits for it and does not switch to all audio.
 
 **Recognition is slow.**
 Set the conversation language explicitly instead of "Mixed", use the "Fast (CPU)" model or an
@@ -140,6 +153,7 @@ npm test
 npm run dev       # development
 npm run dist      # installer in release/
 ```
+On a Mac: `npm ci && npm run dist:mac` (the `.dmg` appears in `release/`).
 The playback capture helper is compiled with the C# compiler of .NET Framework 4, which ships with Windows.
 Architecture and decisions are in `docs/pipeline/`.
 
