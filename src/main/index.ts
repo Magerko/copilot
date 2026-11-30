@@ -75,7 +75,8 @@ try {
 } catch {
   // a locked file aborts the move; fall back to whichever folder exists
 }
-app.setPath('userData', existsSync(newData) ? newData : oldData)
+// A fresh install has neither folder and gets the new one; only a failed move leaves the old one in use.
+app.setPath('userData', !existsSync(newData) && existsSync(oldData) ? oldData : newData)
 // I key the lock by userData, so it has to come after setPath; app.quit() alone would leave this module
 // running, and a second instance would run migrations and mark the live session as interrupted.
 if (!app.requestSingleInstanceLock()) process.exit(0)
