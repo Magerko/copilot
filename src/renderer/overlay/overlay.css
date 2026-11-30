@@ -1,14 +1,13 @@
 body {
   /* The window is transparent; the panel's own background carries the (adjustable) opacity, so text stays crisp. */
   background: transparent;
-  --fs: 1;
 }
 
 .ov {
   height: 100vh;
   display: flex;
   flex-direction: column;
-  font-size: calc(14px * var(--fs));
+  font-size: calc(14px * var(--fs, 1));
   border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
@@ -193,7 +192,7 @@ body {
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 8px;
-  font: calc(12.5px * var(--fs)) / 1.45 var(--mono);
+  font: calc(12.5px * var(--fs, 1)) / 1.45 var(--mono);
   overflow: auto;
   margin: 4px 0 12px;
 }
