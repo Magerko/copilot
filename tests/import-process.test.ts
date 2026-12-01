@@ -4,7 +4,11 @@ import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import viteConfig from '../electron.vite.config'
 import type { ExtractJob } from '../src/main/context/extract'
+import { extractInProcess } from '../src/main/context/import-host'
 import { extractIsolated, stopImports, type IsolateOptions } from '../src/main/context/isolate'
+
+const electron = vi.hoisted(() => ({ utilityProcess: { fork: vi.fn() }, app: { getAppMetrics: vi.fn() } }))
+vi.mock('electron', () => electron)
 
 class Child extends EventEmitter {
   pid: number | undefined
@@ -168,6 +172,22 @@ describe('the import process', () => {
     expect(child.kills).toBe(1)
     stopImports()
     expect(child.kills).toBe(1)
+  })
+})
+
+describe('the memory the app allows an import', () => {
+  it('is looked at every 50 ms', async () => {
+    electron.utilityProcess.fork.mockReturnValue(child)
+    electron.app.getAppMetrics.mockImplementation(() => [{ pid: 41, memory: { workingSetSize: 100, privateBytes: (memory ?? 0) * 1024 } }])
+    const p = extractInProcess(job)
+    child.spawned()
+    await settle(1000)
+    expect(child.kills).toBe(0)
+    memory = 1025
+    await settle(50)
+    expect(child.kills).toBe(1)
+    expect(await p).toEqual({ ok: false, reason: 'tooBig' })
+    await settle()
   })
 })
 
