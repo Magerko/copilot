@@ -84,6 +84,9 @@ export class AsrManager {
   private warmup: { sc: WhisperSidecar; done: Promise<void> } | null = null
   private dropped = 0
   private restarts = 0
+  // Grows with every stop(), so whatever was waiting on something then can tell it is no longer wanted.
+  private gen = 0
+  private disposed = false
   private st: AsrStatus
 
   constructor(
@@ -106,7 +109,8 @@ export class AsrManager {
     const restart = cfg.model !== this.cfg.model || cfg.backend !== this.cfg.backend || cfg.threads !== this.cfg.threads
     this.cfg = cfg
     if (restart && this.sidecar) {
-      this.stop()
+      // Not a stop(): the phrase being checked for speech goes on to the new server.
+      this.halt()
       void this.ensure()
     }
     this.refreshStatus()
@@ -135,6 +139,7 @@ export class AsrManager {
 
   /** Starts whisper-server if it is not running; concurrent callers share one start. */
   ensure(): Promise<boolean> {
+    if (this.disposed) return Promise.resolve(false)
     // A start in flight comes first: its process is already "running" while the model still loads and the port is closed.
     if (this.starting) return this.starting
     if (this.sidecar?.running) {
@@ -185,7 +190,11 @@ export class AsrManager {
               : t('Распознавание остановилось (код {code}) — перезапуск', { code })
           }
           this.refreshStatus()
-          if (this.restarts++ < 3) setTimeout(() => void this.ensure(), 1000)
+          const gen = this.gen
+          if (this.restarts++ < 3)
+            setTimeout(() => {
+              if (gen === this.gen) void this.ensure()
+            }, 1000)
         }
       },
       this.fetch
@@ -227,7 +236,19 @@ export class AsrManager {
     }
   }
 
+  /** Takes the server down with all the work for it; the next ensure() or push() starts it again. */
   stop(): void {
+    this.gen++
+    this.halt()
+  }
+
+  /** The app is quitting: nothing starts the server any more. */
+  dispose(): void {
+    this.disposed = true
+    this.stop()
+  }
+
+  private halt(): void {
     clearTimeout(this.stableTimer)
     clearTimeout(this.idleTimer)
     this.sidecar?.stop()
@@ -334,12 +355,12 @@ export class AsrManager {
     if (this.restarts++ < 3) void this.ensure()
   }
 
-  /** The running server, started if needed and past its warm-up; null when there is none to ask. */
-  private async server(): Promise<WhisperSidecar | null> {
+  /** The running server, started if needed and past its warm-up; null when there is none to ask or it was stopped meanwhile. */
+  private async server(gen: number): Promise<WhisperSidecar | null> {
     // A second round covers a server that hung in its warm-up and was replaced while I waited.
-    for (let round = 0; round < 2; round++) {
+    for (let round = 0; round < 2 && gen === this.gen; round++) {
       const sc = (await this.ensure()) ? this.sidecar : null
-      if (!sc) return null
+      if (!sc || gen !== this.gen) return null
       if (this.warmup?.sc === sc) await this.warmup.done
       if (sc.running && this.sidecar === sc) return sc
     }
@@ -353,14 +374,15 @@ export class AsrManager {
       while (this.queue.length) {
         const job = this.queue.shift()!
         this.current = job
-        if (!(await this.ensure())) {
+        const gen = this.gen
+        if (!(await this.ensure()) || gen !== this.gen) {
           if (job.final) this.emit(job, '', null)
           continue
         }
         // Silero speech gate: drop music/noise/silence before whisper so it can't hallucinate on them.
         if (this.silero) {
           const speechS = await this.silero.speechSeconds(job.pcm)
-          if (speechS >= 0 && speechS < MIN_SPEECH_S) {
+          if (gen === this.gen && speechS >= 0 && speechS < MIN_SPEECH_S) {
             if (job.final) {
               this.ev.log('asr_nonspeech', { audioMs: Math.round(job.pcm.length / 16), speechMs: Math.round(speechS * 1000) })
               this.emit(job, '', null)
@@ -370,7 +392,7 @@ export class AsrManager {
         }
         const lang = this.cfg.language
         // The server may have been stopped or replaced during the speech check above.
-        const sc = await this.server()
+        const sc = await this.server(gen)
         if (!sc) {
           if (job.final) this.emit(job, '', null)
           continue
@@ -378,6 +400,10 @@ export class AsrManager {
         try {
           // No vocabulary in the prompt: whisper.cpp echoes the prompt on noise (phantom "Docker"/"Kubernetes").
           const r = await this.request(sc, job.pcm, lang, requestTimeoutMs(job.pcm.length / 16))
+          if (gen !== this.gen) {
+            if (job.final) this.emit(job, '', null)
+            continue
+          }
           this.st = { ...this.st, lastLatencyMs: r.ms }
           if (job.final) {
             this.ev.status(this.st)
@@ -388,7 +414,7 @@ export class AsrManager {
           if (text) text = applyVocabulary(text, this.cfg.vocabulary)
           this.emit(job, text, r.lang && LANGS.has(r.lang) ? r.lang : null)
         } catch (e) {
-          this.ev.log('asr_error', { message: e instanceof Error ? e.message : String(e) })
+          if (gen === this.gen) this.ev.log('asr_error', { message: e instanceof Error ? e.message : String(e) })
           if (job.final) this.emit(job, '', null)
         }
       }
