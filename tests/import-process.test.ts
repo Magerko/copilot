@@ -39,8 +39,8 @@ let child: Child
 let memory: number | null
 let forced: number[]
 
-const run = (over: Partial<IsolateOptions> = {}) =>
-  extractIsolated(job, {
+const run = (over: Partial<IsolateOptions> = {}, task = job) =>
+  extractIsolated(task, {
     start: () => child as never,
     memoryMb: () => memory,
     timeoutMs: 60_000,
@@ -149,6 +149,61 @@ describe('the import process', () => {
       throw new Error('no such file')
     }
     expect(await run({ start })).toEqual({ ok: false, reason: 'crashed' })
+  })
+
+  it('is not believed when it answers what the job could not give', async () => {
+    const holes: string[] = ['a']
+    holes[2] = 'b'
+    const forged: [unknown, ExtractJob?][] = [
+      [undefined],
+      [null],
+      ['text'],
+      [[]],
+      [{}],
+      [{ ok: 1, pages: [] }],
+      [{ ok: 'true', pages: [] }],
+      [{ pages: ['text'] }],
+      [{ ok: true }],
+      [{ ok: true, pages: 'text' }],
+      [{ ok: true, pages: { length: 0 } }],
+      [{ ok: true, pages: ['a', 1] }],
+      [{ ok: true, pages: [['a']] }],
+      [{ ok: true, pages: [null] }],
+      [{ ok: true, pages: holes }],
+      [{ ok: true, pages: ['12345', '678901'] }],
+      [{ ok: true, pages: Array(11).fill('') }],
+      [{ ok: true, pages: [] }, { ...job, kind: 'docx' }],
+      [{ ok: true, pages: ['a', 'b'] }, { ...job, kind: 'docx' }],
+      [{ ok: false }],
+      [{ ok: false, reason: 'ok' }],
+      [{ ok: false, reason: 'toString' }],
+      [{ ok: false, reason: ['password'] }]
+    ]
+    for (const [answer, task] of forged) {
+      child = new Child()
+      const p = run({}, task)
+      child.spawned()
+      child.emit('message', answer)
+      expect(await p, JSON.stringify(answer)).toEqual({ ok: false, reason: 'crashed' })
+      expect(child.kills).toBe(1)
+    }
+    await settle()
+  })
+
+  it('is believed when it answers what the job could give', async () => {
+    const answers: [unknown, ExtractJob?][] = [
+      [{ ok: true, pages: ['12345', '', '67890'] }],
+      [{ ok: true, pages: ['1234567890'] }, { ...job, kind: 'docx' }],
+      ...['password', 'damaged', 'oldDoc', 'tooLong', 'tooBig', 'timeout', 'crashed'].map((reason): [unknown] => [{ ok: false, reason }])
+    ]
+    for (const [answer, task] of answers) {
+      child = new Child()
+      const p = run({}, task)
+      child.spawned()
+      child.emit('message', { ...(answer as object), extra: 1 })
+      expect(await p).toEqual(answer)
+    }
+    await settle()
   })
 
   it('is killed the hard way when it ignores the first kill', async () => {
