@@ -80,7 +80,7 @@ under your Windows account and have to be entered again on another computer.
 - Speech recognition uses whisper.cpp from Homebrew: `brew install whisper-cpp`.
 - The app is not signed by Apple. On the first launch open **System Settings → Privacy & Security** and press **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/Copilot.app`.
 - Permissions: **Microphone** and **Screen & System Audio Recording**. After installing a new version macOS may ask for them, and for Keychain access, again.
-- Status: the build and launch were checked on a GitHub server; sound, permissions and recognition have not been checked on a real Mac. Please report problems in [Issues](https://github.com/Magerko/copilot/issues).
+- Status: the build and launch were checked on a GitHub server; on a real Mac (M4 Pro) a user reported that permissions, sound and recognition of 0.3.1 work; newer versions have not been checked there. Please report problems in [Issues](https://github.com/Magerko/copilot/issues).
 - Build: `npm ci && npm run dist:mac`.
 
 ## First run

@@ -76,7 +76,7 @@
 - 语音识别使用 Homebrew 的 whisper.cpp：`brew install whisper-cpp`。
 - 应用未经 Apple 签名。首次启动时，请打开 **系统设置 → 隐私与安全性** 并点击 **“仍要打开”**，或运行 `xattr -dr com.apple.quarantine /Applications/Copilot.app`。
 - 权限：**“麦克风”** 和 **“屏幕与系统音频录制”**。安装新版本后，macOS 可能会再次请求这些权限以及钥匙串访问权限。
-- 状态：构建和启动已在 GitHub 服务器上验证；声音、权限和语音识别尚未在真实的 Mac 上验证。如有问题，请在 [Issues](https://github.com/Magerko/copilot/issues) 中反馈。
+- 状态：构建和启动已在 GitHub 服务器上验证；有用户报告 0.3.1 的权限、声音和语音识别在真实的 Mac（M4 Pro）上可用；更新的版本尚未在真机上验证。如有问题，请在 [Issues](https://github.com/Magerko/copilot/issues) 中反馈。
 - 构建：`npm ci && npm run dist:mac`。
 
 ## 首次运行
