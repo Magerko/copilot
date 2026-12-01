@@ -1005,7 +1005,7 @@ app.on('before-quit', () => {
   stopImports()
   quitting = true
   sessionMgr?.stop()
-  asr?.stop()
+  asr?.dispose()
   void ocr?.dispose()
   globalShortcut.unregisterAll()
   db.close()
