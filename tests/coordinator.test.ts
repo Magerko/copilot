@@ -235,6 +235,75 @@ describe('classify', () => {
     expect(classify(text)).toEqual({ kind: 'question', confidence: 'high' })
   })
 
+  it.each([
+    'Здравствуйте, как дела? Расскажите о себе',
+    'Здравствуйте! Как дела? Расскажите о себе.',
+    'Здравствуйте, Иван, как дела? Расскажите о себе',
+    'здравствуйте как дела расскажите о себе',
+    'Как дела? Расскажите о себе',
+    'Как у вас дела? Расскажите о себе',
+    'Как дела? Иван, расскажите о себе',
+    'Как дела, Иван? Расскажите о себе',
+    'Как дела, опишите проект.',
+    'Как вы, опишите проект.',
+    'Как дела? Рад вас видеть. Расскажите о себе',
+    'Привет, как дела? Меня слышно? Расскажите про индексы',
+    'Привет, как дела, расскажите про индексы',
+    'Как дела, какой у вас опыт с Docker?',
+    'Здравствуйте, как дела? У вас есть опыт с Kafka?',
+    'Добрый день, как вы? Чем вы занимаетесь на работе?',
+    'Как вы, Иван? Расскажите о себе',
+    'Как поживаете? Что такое мьютекс?',
+    'Добрый день, как добрались? Опишите ваш последний проект',
+    'Здравствуйте, как у вас дела, как вы тестируете API?',
+    'Hello, how are you? Tell me about yourself',
+    'Hello, how are you, tell me about yourself',
+    'hello how are you tell me about yourself',
+    'How are you? Tell me about yourself',
+    'Hi John, how are you doing today? What is a mutex?',
+    'Hello, how are you? I am fine, thanks. Describe your last project',
+    'Hello, how is it going? Can you explain garbage collection?',
+    'How are things? Where do you work now?',
+    'Вітаю, як справи? Розкажіть про себе',
+    'Як справи? Розкажіть про себе',
+    'Як у вас справи? Розкажіть про ваш досвід',
+    'Добрий день, як ви? Чим ви займаєтесь на роботі?',
+    'Привіт, як справи, розкажи про свій досвід',
+    'Як справи? Чи працювали ви з Kafka'
+  ])('a question behind a greeting that is one itself: %s', (text) => {
+    expect(classify(text)).toEqual({ kind: 'question', confidence: 'high' })
+    expect(startsQuestion(text)).toBe(text !== 'Здравствуйте, как дела? У вас есть опыт с Kafka?')
+  })
+
+  it.each([
+    'Здравствуйте, как дела? Как настроение?',
+    'Привет, как дела? Как семья?',
+    'Как дела? Меня слышно?',
+    'Как дела? Как ваша семья?',
+    'Как дела, не устали с дороги?',
+    'Как дела? У меня всё хорошо',
+    'Как дела? Рад вас видеть',
+    'Как дела? Что нового?',
+    'Как вы? Готовы начать?',
+    'Привет, как дела? Как прошли выходные?',
+    'Hello, how are you? Can you hear me?',
+    'How are you? Are you ready to start?',
+    'How are you? Nice to meet you',
+    'Hi, how are you? How was your weekend?',
+    'Як справи? Як настрій?',
+    'Вітаю, як справи? Мене чути?',
+    'Як ви? Готові почати?'
+  ])('a greeting that goes on: %s', (text) => {
+    expect(classify(text)).toEqual({ kind: 'small_talk', confidence: 'high' })
+  })
+
+  it('what stands behind a greeting question is judged by itself', () => {
+    expect(classify('Как дела? Напишите функцию разворота списка').kind).toBe('coding_task')
+    expect(classify('Привет, как дела? Посмотрите на код на экране').kind).toBe('screen_reference')
+    expect(classify('Hello, how are you? Why did you leave your job?')).toEqual(classify('Why did you leave your job?'))
+    expect(classify('Здравствуйте, как дела? Расскажите о себе и о вашем опыте работы с базами данных')).toEqual({ kind: 'question', confidence: 'high' })
+  })
+
   it('question without question word or mark is only a low-confidence candidate', () => {
     expect(classify('ваш опыт с докером?').confidence).toBe('high')
     expect(classify('ну а докер').kind).not.toBe('question')
@@ -260,7 +329,7 @@ describe('a text of no natural length', () => {
   })
 
   it('does not take long', () => {
-    for (const s of [`как дела${'. , '.repeat(6000)}x`, `как дела${', '.repeat(12_000)}x`, `как дела${'!'.repeat(24_000)}x`]) {
+    for (const s of [`как дела${'. , '.repeat(6000)}x`, `как дела${', '.repeat(12_000)}x`, `как дела${'!'.repeat(24_000)}x`, 'как дела? '.repeat(2000), 'как дела, иван, '.repeat(2000)]) {
       const t0 = performance.now()
       classify(s)
       startsQuestion(s)
