@@ -125,6 +125,11 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     'Рушій whisper-server не знайдено. Установіть його в Терміналі командою «brew install whisper-cpp» (потрібен Homebrew, brew.sh), потім натисніть кнопку ще раз.',
     '未找到 whisper-server 引擎。请在“终端”中运行 brew install whisper-cpp 安装（需要 Homebrew，brew.sh），然后再次点击按钮。'
   ],
+  'Сбой распознавания, потеряно фраз: {n}. Вопрос можно ввести вручную.': [
+    'Speech recognition failed, phrases lost: {n}. You can type the question in.',
+    'Збій розпізнавання, втрачено фраз: {n}. Питання можна ввести вручну.',
+    '语音识别出错，已丢失 {n} 句。您可以手动输入问题。'
+  ],
   'Распознавание не успевает за речью, пропущено фраз: {n}. Выберите модель поменьше в «Настройки → Распознавание».': [
     'Speech recognition cannot keep up, phrases skipped: {n}. Choose a smaller model in «Settings → Recognition».',
     'Розпізнавання не встигає за мовленням, пропущено фраз: {n}. Виберіть меншу модель у «Налаштування → Розпізнавання».',

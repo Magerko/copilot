@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { t } from '../src/shared/i18n'
 import type { AsrConfig, AsrManagerOptions } from '../src/main/asr/manager'
 
 // A fake whisper-server: start() resolves when the test says so (or at once with autoStart); every instance is recorded.
@@ -464,5 +465,159 @@ describe('AsrManager after a stop', () => {
     await settle()
     expect(servers.map((x) => x.stopped)).toEqual([true])
     expect(ev.segment.mock.calls.map(([x]) => x.text)).toEqual(['', ''])
+  })
+})
+
+describe('AsrManager when the connection to the server is lost', () => {
+  const broken = (code?: string, syscall?: string) => Object.assign(new TypeError('fetch failed'), { cause: { code, syscall } })
+  const settle = (ms = 450) => new Promise((r) => setTimeout(r, ms))
+  const finals = (ev: ReturnType<typeof setup>['ev']) => ev.segment.mock.calls.map(([s]) => s).filter((s) => s.isFinal).map((s) => s.text)
+  const logged = (ev: ReturnType<typeof setup>['ev'], kind: string) => ev.log.mock.calls.filter(([k]) => k === kind).map(([, d]) => d)
+  const requests = () => servers.flatMap((s) => s.requests).filter((pcm) => !isWarmup(pcm)).length
+
+  // The requests of phrases fail with these in turn; what comes after them is answered.
+  function failing(errors: (Error | (() => Error))[]) {
+    const real = FakeSidecar.prototype.transcribe
+    vi.spyOn(FakeSidecar.prototype, 'transcribe').mockImplementation(async function (this: FakeSidecar, pcm, ...rest) {
+      const e = isWarmup(pcm) ? undefined : errors.shift()
+      if (!e) return real.call(this, pcm, ...rest)
+      this.requests.push(pcm)
+      throw typeof e === 'function' ? e() : e
+    })
+  }
+  afterEach(() => void vi.restoreAllMocks())
+
+  it.each([
+    ['ECONNREFUSED', 'connect'],
+    ['ECONNRESET', 'read'],
+    ['ECONNABORTED', 'write'],
+    ['EPIPE', 'write'],
+    ['ETIMEDOUT', 'connect'],
+    ['UND_ERR_SOCKET', undefined]
+  ])('%s: sends the phrase once more and shows it once', async (code, syscall) => {
+    autoStart = true
+    failing([broken(code, syscall)])
+    const { mgr, ev } = setup()
+    mgr.push(job())
+    await mgr.settled(['remote'])
+    await settle(20)
+    expect(finals(ev)).toEqual(['привіт'])
+    expect(requests()).toBe(2)
+    expect(servers).toHaveLength(1)
+    expect(logged(ev, 'asr_retry')).toEqual([{ message: 'fetch failed', code }])
+    expect(logged(ev, 'asr_error')).toEqual([])
+    expect(ev.notice).not.toHaveBeenCalled()
+  })
+
+  it('gives up after the second time and tells the user', async () => {
+    autoStart = true
+    failing([broken('ECONNRESET'), broken('ECONNREFUSED')])
+    const { mgr, ev } = setup()
+    mgr.push(job())
+    await mgr.settled(['remote'])
+    await settle(20)
+    expect(finals(ev)).toEqual([''])
+    expect(requests()).toBe(2)
+    expect(logged(ev, 'asr_error')).toEqual([{ message: 'fetch failed', code: 'ECONNREFUSED' }])
+    expect(logged(ev, 'asr_lost')).toEqual([{ total: 1, audioMs: 100 }])
+    expect(ev.notice.mock.calls).toEqual([[t('Сбой распознавания, потеряно фраз: {n}. Вопрос можно ввести вручную.', { n: 1 })]])
+    mgr.push({ ...job(), utteranceId: 'next' })
+    await mgr.settled(['remote'])
+    expect(finals(ev)).toEqual(['', 'привіт'])
+  })
+
+  it('counts what was lost in this session', async () => {
+    autoStart = true
+    failing([new Error('whisper HTTP 500'), new Error('whisper HTTP 500'), new Error('whisper HTTP 500')])
+    const { mgr, ev } = setup()
+    for (const id of ['a', 'b']) mgr.push({ ...job(), utteranceId: id })
+    await mgr.settled(['remote'])
+    mgr.resetSession()
+    mgr.push({ ...job(), utteranceId: 'c' })
+    await mgr.settled(['remote'])
+    await settle(20)
+    expect(logged(ev, 'asr_lost').map((d) => d.total)).toEqual([1, 2, 1])
+    // Not lost connections, so each was tried once.
+    expect(requests()).toBe(3)
+  })
+
+  it('does not repeat a request that took too long, and tells the user', async () => {
+    vi.useFakeTimers()
+    autoStart = true
+    hangs = (pcm) => !isWarmup(pcm)
+    const { mgr, ev } = setup()
+    mgr.push(job())
+    await vi.advanceTimersByTimeAsync(requestTimeoutMs(100) + 5000)
+    expect(requests()).toBe(1)
+    expect(logged(ev, 'asr_retry')).toEqual([])
+    expect(finals(ev)).toEqual([''])
+    expect(ev.notice).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not repeat a partial or make a notice of it', async () => {
+    autoStart = true
+    failing([broken('ECONNRESET')])
+    const { mgr, ev } = setup()
+    mgr.push(job(false))
+    await settle()
+    expect(requests()).toBe(1)
+    expect(ev.segment).not.toHaveBeenCalled()
+    expect(ev.notice).not.toHaveBeenCalled()
+  })
+
+  it('sends the phrase to the new server when the old one has crashed, and starts only one', async () => {
+    autoStart = true
+    failing([
+      () => {
+        // The exit arrives after the connection has broken off.
+        const sc = servers[0]
+        setTimeout(() => sc.crash(), 50)
+        return broken('ECONNRESET', 'read')
+      }
+    ])
+    const { mgr, ev } = setup()
+    mgr.push(job())
+    await mgr.settled(['remote'])
+    expect(finals(ev)).toEqual(['привіт'])
+    await settle(1200)
+    expect(servers).toHaveLength(2)
+    expect(servers[1].requests.filter((pcm) => !isWarmup(pcm))).toHaveLength(1)
+    expect(mgr.status.error).toBeNull()
+  })
+
+  it('is not repeated and not reported after a stop', async () => {
+    for (const end of ['stop', 'dispose'] as const) {
+      autoStart = true
+      failing([broken('ECONNRESET')])
+      const { mgr, ev } = setup()
+      mgr.push(job())
+      await vi.waitFor(() => expect(logged(ev, 'asr_retry')).toHaveLength(1))
+      mgr[end]()
+      await settle()
+      expect(requests()).toBe(1)
+      expect(servers.map((s) => s.stopped)).toEqual([true])
+      expect(finals(ev)).toEqual([''])
+      expect(logged(ev, 'asr_error')).toEqual([])
+      expect(ev.notice).not.toHaveBeenCalled()
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('a stop that breaks the connection off is no failure', async () => {
+    autoStart = true
+    let fail = () => {}
+    const { mgr, ev } = setup()
+    await mgr.ensure()
+    await settle(20)
+    vi.spyOn(FakeSidecar.prototype, 'transcribe').mockImplementation(() => new Promise((_, reject) => (fail = () => reject(broken('ECONNRESET')))))
+    mgr.push(job())
+    await settle(20)
+    mgr.stop()
+    fail()
+    await settle()
+    expect(servers).toHaveLength(1)
+    expect(finals(ev)).toEqual([''])
+    expect(logged(ev, 'asr_retry')).toEqual([])
+    expect(ev.notice).not.toHaveBeenCalled()
   })
 })

@@ -9,11 +9,15 @@ export interface Classification {
 // «Как вы» is small talk only when nothing but the greeting follows: «Как вы?», «Как вы себя чувствуете?», «How are you, John?».
 // With anything else it opens a real question: «Как вы тестируете API?».
 const GREETING_ENDS = String.raw`\s*(?:$|[.?!]|,(?:\s*[^\s,]+){1,2}\s*[.?!]?$)`
-const HOW_ARE_YOU = [
+// The same goes for «Как у вас дела?»: «Как у вас дела с покрытием тестами?» is a question.
+const HOW_ARE_YOU_FORMS = [
+  String.raw`(?<!\p{L})как (?:(?:сегодня |сейчас )?у (?:вас|тебя)(?: (?:сегодня|сейчас|там))?|ваши|твои) дела(?: (?:сегодня|сейчас|вообще))?`,
+  String.raw`(?<!\p{L})як (?:(?:сьогодні |зараз )?у (?:вас|тебе)(?: (?:сьогодні|зараз|там))?|ваші|твої) справи(?: (?:сьогодні|зараз|взагалі))?`,
   String.raw`\bhow are you(?: all| guys| both| everyone)?(?: doing| feeling| going| holding up| getting on)?(?: today| tonight| now| so far| over there| these days| this (?:morning|afternoon|evening))?`,
   String.raw`(?<!\p{L})как (?:вы|ты)(?: (?:сегодня|сейчас|там|сами|сам|сама|вообще))?(?: (?:себя чувствуете|себя чувствуешь|чувствуете себя|чувствуешь себя|поживаете|поживаешь|добрались|добрался|доехали|доехал|отдохнули|провели (?:выходные|время|отпуск)))?(?: (?:сегодня|сейчас|там))?`,
   String.raw`(?<!\p{L})як (?:ви|ти)(?: (?:сьогодні|зараз|там|самі|взагалі))?(?: (?:себе почуваєте|себе почуваєш|почуваєтесь|почуваєтеся|почуваєшся|почуваєте себе|поживаєте|поживаєш|дісталися|дістались|доїхали|відпочили|провели (?:вихідні|час|відпустку)))?(?: (?:сьогодні|зараз|там))?`
-].map((r) => new RegExp(r + GREETING_ENDS, 'u'))
+]
+const HOW_ARE_YOU = HOW_ARE_YOU_FORMS.map((r) => new RegExp(r + GREETING_ENDS, 'u'))
 
 const SMALL_TALK = [
   ...HOW_ARE_YOU,
@@ -97,8 +101,67 @@ const ORDER =
 const ASKS_ALONE =
   /^(why|how|what|which|who|почему|зачем|как|чем|сколько|чому|навіщо|як|чим|скільки|что такое|що таке|(can|could|would|will|do|did|have|are) you|(можете|могли бы вы?|можешь) (рассказать|объяснить|описать|привести|назвать|пояснить|сравнить)|(можете|могли б ви?|можеш) (розповісти|пояснити|описати|навести|назвати|порівняти)|есть ли|чи)(?!\p{L})/u
 
+// A greeting that is itself a question, with a real one behind it: «Как дела? Расскажите о себе». Without a stop after «как вы» it may be
+// the real one: «Как вы, будучи лидом, проводите код-ревью?»
+const ORDER_NEXT = `(?=${ORDER.source.slice(1)})`
+const CALLED = String.raw`(?:, ?\p{L}+(?: \p{L}+)?)??`
+const PLEASANTRY = new RegExp(
+  '^(?:' +
+    String.raw`(?:ну |а |and |so )?(?:${HOW_ARE_YOU_FORMS.join('|')})${CALLED}(?:\s*[.?!]+\s*|\s*,\s*${ORDER_NEXT}|(?<=you)\s+${ORDER_NEXT})` +
+    '|' +
+    String.raw`(?:ну |а |and |so )?(?:` +
+    [
+      String.raw`как (?:(?:ваш[аеи]|тво[иёея]|у вас|у тебя) )?(?:дела|жизнь|настроение|самочувствие)(?: у (?:вас|тебя))?(?: сегодня| сейчас)?`,
+      String.raw`как (?:вы )?(?:поживаете|добрались|доехали)`,
+      String.raw`як (?:(?:ваш[іе]?|тво[єї]|у вас|у тебе) )?(?:справи|життя|настрій|самопочуття)(?: у (?:вас|тебе))?(?: сьогодні| зараз)?`,
+      String.raw`як (?:ви )?(?:поживаєте|дісталися|дісталис[ья]|доїхали)|як ся маєте`,
+      String.raw`how(?:['’]s| is) (?:it going|everything|your day(?: going)?)(?: today)?|how are things(?: going)?|how do you do|how have you been`
+    ].join('|') +
+    String.raw`)(?:\s*[.?!,;:—–-]+\s*|\s+${ORDER_NEXT})` +
+    ')',
+  'u'
+)
+// More of the same, which a greeting may go on with.
+const SMALLER_TALK = /(?<!\p{L})(погода(?!\p{L})|семь[яюи]|сім['’ʼ]?[яїю]|устал|втомил|отдохнул|відпочил|выспал|виспал|дорог[аеу](?!\p{L})|ча[йюя](?!\p{L})|кофе|кави(?!\p{L}))|\b(the weather|your family|tired|jet ?lag|find us|coffee|tea)\b/u
+const MAX_SENTENCES = 4
+
+/** The question behind a greeting that is itself one. */
+function askBehindPleasantry(t: string): string | null {
+  let s = t
+  let greeted = false
+  for (let more = true; more; ) {
+    const next = s.replace(COURTESY, '').replace(PLEASANTRY, () => ((greeted = true), ''))
+    more = next !== s
+    s = next
+    // «Здравствуйте, Иван, как дела?»
+    if (!more && !greeted && ADDRESS.test(s)) {
+      s = s.replace(ADDRESS, '')
+      more = PLEASANTRY.test(s)
+    }
+  }
+  if (!greeted) return null
+  const sentences = s.replace(COURTESY_TAIL, '').split(/(?<=[.!?])\s+/)
+  for (let i = 0; i < Math.min(sentences.length, MAX_SENTENCES); i++) {
+    const rest = sentences.slice(i).join(' ')
+    for (const s of ADDRESS.test(rest) ? [rest, rest.replace(ADDRESS, '')] : [rest]) {
+      if ([...SOCIAL, SMALLER_TALK].some((r) => r.test(s))) continue
+      const n = words(s)
+      const last = i === sentences.length - 1
+      if (ORDER.test(s) || CODING_ORDER.test(s) || SCREEN.some((r) => r.test(s))) return s
+      if (n >= 2 && FOLLOW_UP.some((r) => r.test(s))) return s
+      if (n >= 3 && (ASKS_ALONE.test(s) || LI_PARTICLE.test(s) || EMBEDDED_ASK.test(s))) return s
+      if (last && /\?\s*$/.test(s) && n >= (LEADS.some((r) => r.test(s)) ? 3 : 4)) return s
+    }
+  }
+  return null
+}
+
 /** The question of a phrase that opens or ends with a courtesy; null when there is nothing but courtesy in it. */
 function askBesideCourtesy(t: string): string | null {
+  return askBesidePlainCourtesy(t) ?? askBehindPleasantry(t)
+}
+
+function askBesidePlainCourtesy(t: string): string | null {
   const lead = COURTESY.exec(t)?.[0] ?? ''
   const opens = COURTESY_WORD.test(lead)
   const whole = opens ? t.slice(lead.length) : t

@@ -113,6 +113,29 @@ async function freePort(): Promise<number> {
   })
 }
 
+// whisper-server drops a connection idle for 5 s. With the main thread busy at that moment (Silero loads on the first phrase) fetch does not
+// notice, sends the phrase into the dead one and fails, so I never leave one open.
+const HEADERS = { connection: 'close' }
+
+const LOST = new Set(['ECONNREFUSED', 'ECONNRESET', 'ECONNABORTED', 'EPIPE', 'UND_ERR_SOCKET'])
+
+interface FetchCause {
+  code?: string
+  syscall?: string
+}
+
+/** What fetch hides behind «fetch failed». */
+export function failure(e: unknown): { message: string; code?: string } {
+  const code = ((e as Error | null)?.cause as FetchCause | undefined)?.code
+  return { message: e instanceof Error ? e.message : String(e), ...(code && { code }) }
+}
+
+/** The connection was refused or broke off; not a server that takes too long. */
+export function connectionLost(e: unknown): boolean {
+  const cause = (e as Error | null)?.cause as FetchCause | undefined
+  return !!cause?.code && (LOST.has(cause.code) || cause.syscall === 'connect')
+}
+
 export interface SidecarOptions {
   serverPath: string
   modelPath: string
@@ -230,7 +253,7 @@ export class WhisperSidecar {
       try {
         // The server binds only after the model has loaded. /health under the prefix also proves that the answer comes
         // from my server and not from whoever else grabbed the port.
-        const r = await this.fetch(`${this.base}/health`, { signal: AbortSignal.timeout(1000) })
+        const r = await this.fetch(`${this.base}/health`, { headers: HEADERS, signal: AbortSignal.timeout(1000) })
         if (r.ok) return
       } catch {
         // server not up yet — keep polling
@@ -261,7 +284,7 @@ export class WhisperSidecar {
     form.append('language', language)
     form.append('temperature', '0')
     if (prompt) form.append('prompt', prompt)
-    const res = await this.fetch(`${this.base}/inference`, { method: 'POST', body: form, signal })
+    const res = await this.fetch(`${this.base}/inference`, { method: 'POST', headers: HEADERS, body: form, signal })
     if (!res.ok) throw new Error(`whisper HTTP ${res.status}`)
     const j = (await res.json()) as {
       text?: string
