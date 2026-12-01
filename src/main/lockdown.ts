@@ -23,6 +23,18 @@ export function forbiddenSwitch(host: LockdownHost, qa: boolean): string | null 
   return [...(qa ? [] : DEBUG_SWITCHES), ...LAUNCHER_SWITCHES].find((name) => host.commandLine.hasSwitch(name)) ?? null
 }
 
+/**
+ * NODE_USE_ENV_PROXY sends Node's fetch through HTTP_PROXY, and with it the sound meant for whisper-server: to another
+ * machine, past the offline mode. The proxy is already chosen by now, but NO_PROXY is read again for every request.
+ */
+export function bypassProxyForLoopback(env: NodeJS.ProcessEnv): void {
+  const add = (set: string | undefined) => (set ? `${set},` : '') + '127.0.0.1,localhost,[::1]'
+  // Node prefers no_proxy, so a list given only as NO_PROXY has to go into both. On Windows they are one variable.
+  const [lower, upper] = [env.no_proxy ?? env.NO_PROXY, env.NO_PROXY ?? env.no_proxy]
+  env.no_proxy = add(lower)
+  env.NO_PROXY = add(upper)
+}
+
 /** electron-vite names its dev server in this variable; a released app would load any page from it, with the preload. */
 export function ignoreDevServer(host: LockdownHost, env: NodeJS.ProcessEnv): void {
   if (released(host)) delete env.ELECTRON_RENDERER_URL

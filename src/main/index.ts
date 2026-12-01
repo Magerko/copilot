@@ -49,7 +49,7 @@ import { stopImports } from './context/isolate'
 import { chunkText } from './context/retrieval'
 import { runDiagnostics } from './diagnostics'
 import { exportSession } from './export'
-import { forbiddenSwitch, ignoreDevServer } from './lockdown'
+import { bypassProxyForLoopback, forbiddenSwitch, ignoreDevServer } from './lockdown'
 import { buildReport } from './report'
 import { ensureMicrophone, mediaAccess, openPrivacyPane, screenSources } from './media/permissions'
 import { checkEndpoint, NetGuard } from './net/guard'
@@ -67,6 +67,7 @@ import { SettingsStore } from './storage/settings'
 import { appIcon, trayTemplateIcon } from './util/png'
 import { createDashboard, createOverlay, createPicker, displayProtectionSupported, sanitizeBounds } from './windows/windows'
 
+bypassProxyForLoopback(process.env)
 // Chromium opens the debugging port only after this script has run, so leaving here means it never opens.
 if (forbiddenSwitch(app, __COPILOT_QA__)) process.exit(1)
 ignoreDevServer(app, process.env)
