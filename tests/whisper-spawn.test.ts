@@ -1,13 +1,14 @@
 import { EventEmitter } from 'node:events'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const fake = vi.hoisted(() => ({ spawn: null as null | (() => unknown) }))
+const fake = vi.hoisted(() => ({ spawn: null as null | ((exe: string, args: readonly string[]) => unknown) }))
 vi.mock('node:child_process', async (orig) => {
   const real = await orig<typeof import('node:child_process')>()
-  return { ...real, spawn: (...a: Parameters<typeof real.spawn>) => (fake.spawn ? fake.spawn() : real.spawn(...a)) }
+  return { ...real, spawn: (...a: Parameters<typeof real.spawn>) => (fake.spawn ? fake.spawn(a[0], a[1] as readonly string[]) : real.spawn(...a)) }
 })
 
 import { AsrManager } from '../src/main/asr/manager'
@@ -171,5 +172,76 @@ describe('a server stopped while it looks for a port', () => {
     expect(await start).toBe(false)
     expect(procs[0].kill).toHaveBeenCalledTimes(1)
     expect(procs).toHaveLength(1)
+  })
+})
+
+describe('the connection to the server', () => {
+  // Stands in for whisper-server on the port it was told to take.
+  let http: Server
+  let connections = 0
+  let inferences = 0
+  let onInference: (req: IncomingMessage, res: ServerResponse, n: number) => void
+  const answer = (res: ServerResponse) => res.setHeader('content-type', 'application/json').end(JSON.stringify({ text: 'привет', segments: [] }))
+
+  beforeEach(() => {
+    connections = inferences = 0
+    onInference = (_req, res) => answer(res)
+    http = createServer((req, res) => {
+      req.resume().on('end', () => {
+        if (req.url!.endsWith('/health')) return void res.end('{}')
+        onInference(req, res, ++inferences)
+      })
+    }).on('connection', () => connections++)
+    fake.spawn = (_exe, args) => {
+      http.listen(Number(args[args.indexOf('--port') + 1]), '127.0.0.1')
+      return new Proc(42)
+    }
+  })
+  afterEach(() => new Promise<void>((r) => (http.closeAllConnections(), http.close(() => r()))))
+
+  function live() {
+    const assets = { serverPath: () => exe('x.exe'), hasModel: () => true, modelPath: () => 'm.bin' }
+    const ev = { segment: vi.fn(), status: () => {}, log: vi.fn(), notice: vi.fn() }
+    const cfg = { backend: 'cpu' as const, model: 'base', language: 'ru' as const, vocabulary: [], threads: 1 }
+    const mgr = new AsrManager(assets as never, fetch, cfg, ev)
+    const job = { sessionId: 's', utteranceId: 'u', source: 'remote' as const, pcm: new Int16Array(1600), startMs: 0, endMs: 100, final: true }
+    return { mgr, ev, job }
+  }
+
+  it('is a new one for every request, so none is sent into one the server has dropped', async () => {
+    const sc = new WhisperSidecar({ serverPath: exe('x.exe'), modelPath: 'm', threads: 1 }, fetch)
+    await sc.start()
+    const before = connections
+    for (let i = 0; i < 3; i++) expect((await sc.transcribe(new Int16Array(1600), 'ru', '')).text).toBe('привет')
+    expect(connections - before).toBe(3)
+    sc.stop()
+  })
+
+  it('that breaks off is made again, and the phrase is shown once', async () => {
+    // The first one is the warm-up.
+    onInference = (req, res, n) => void (n === 2 ? req.socket.destroy() : answer(res))
+    const { mgr, ev, job } = live()
+    mgr.push(job)
+    await mgr.settled(['remote'])
+    expect(ev.segment.mock.calls.map(([s]) => s.text)).toEqual(['привет'])
+    expect(inferences).toBe(3)
+    expect(ev.log).toHaveBeenCalledWith('asr_retry', expect.objectContaining({ code: expect.stringMatching(/^(ECONNRESET|UND_ERR_SOCKET)$/) }))
+    expect(ev.notice).not.toHaveBeenCalled()
+    mgr.stop()
+  })
+
+  it('that is refused every time is reported', async () => {
+    const { mgr, ev, job } = live()
+    await mgr.ensure()
+    await vi.waitFor(() => expect(inferences).toBe(1))
+    http.closeAllConnections()
+    await new Promise((r) => http.close(r))
+    mgr.push(job)
+    await mgr.settled(['remote'])
+    await new Promise((r) => setTimeout(r, 20))
+    expect(ev.segment.mock.calls.map(([s]) => s.text)).toEqual([''])
+    expect(ev.log).toHaveBeenCalledWith('asr_error', { message: 'fetch failed', code: 'ECONNREFUSED' })
+    expect(ev.notice).toHaveBeenCalledTimes(1)
+    mgr.stop()
   })
 })

@@ -3,7 +3,7 @@ import type { AsrStatus, Lang, Source, TranscriptSegment } from '@shared/types'
 import type { FetchFn } from '../providers/adapter'
 import { AsrAssets, MAC_INSTALL_HINT, MODELS, type AsrBackend } from './assets'
 import type { SileroGate } from './silero'
-import { applyVocabulary, diagnoseWhisperFailure, isHallucination, stripTags, WhisperSidecar, type WhisperResult } from './whisper'
+import { applyVocabulary, connectionLost, diagnoseWhisperFailure, failure, isHallucination, stripTags, WhisperSidecar, type WhisperResult } from './whisper'
 
 // Silero needs at least this much detected speech in a clip; below it the clip is music/noise/silence and never reaches whisper.
 const MIN_SPEECH_S = 0.2
@@ -19,6 +19,9 @@ export function requestTimeoutMs(audioMs: number): number {
 
 // GPU builds spend 13–27 s on their first request (spike S2).
 const WARMUP_TIMEOUT_MS = 90_000
+
+// A server that has died is known to be gone only once its exit arrives.
+const RETRY_DELAY_MS = 300
 
 /**
  * Queued final audio above this means the transcript, and every answer built on it, is a minute or more behind the
@@ -83,6 +86,7 @@ export class AsrManager {
   private settlers: { left: Set<AsrJob>; resolve: () => void }[] = []
   private warmup: { sc: WhisperSidecar; done: Promise<void> } | null = null
   private dropped = 0
+  private lost = 0
   private restarts = 0
   // Grows with every stop(), so whatever was waiting on something then can tell it is no longer wanted.
   private gen = 0
@@ -119,6 +123,7 @@ export class AsrManager {
   resetSession(): void {
     this.clearQueue()
     this.dropped = 0
+    this.lost = 0
   }
 
   setDownload(d: AsrStatus['download'], error: string | null = null): void {
@@ -367,6 +372,31 @@ export class AsrManager {
     return null
   }
 
+  /** A phrase whose connection was lost is sent once more; a partial is not, the next one covers it. */
+  private async recognize(sc: WhisperSidecar, job: AsrJob, lang: AsrConfig['language'], gen: number): Promise<WhisperResult> {
+    const timeoutMs = requestTimeoutMs(job.pcm.length / 16)
+    try {
+      return await this.request(sc, job.pcm, lang, timeoutMs)
+    } catch (e) {
+      if (!job.final || gen !== this.gen || !connectionLost(e)) throw e
+      this.ev.log('asr_retry', failure(e))
+      await new Promise((r) => setTimeout(r, RETRY_DELAY_MS))
+      const again = await this.server(gen)
+      if (!again) throw e
+      return await this.request(again, job.pcm, lang, timeoutMs)
+    }
+  }
+
+  /** Closes the utterance without a text; the user hears of it, unless it was stopped or `shown` already says why. */
+  private lose(job: AsrJob, gen: number, shown: string | null = null): void {
+    if (!job.final) return
+    this.emit(job, '', null)
+    if (gen !== this.gen || this.disposed) return
+    this.lost++
+    this.ev.log('asr_lost', { total: this.lost, audioMs: Math.round(job.pcm.length / 16) })
+    if (!shown) this.ev.notice?.(t('Сбой распознавания, потеряно фраз: {n}. Вопрос можно ввести вручную.', { n: this.lost }))
+  }
+
   private async pump(): Promise<void> {
     if (this.busy) return
     this.busy = true
@@ -376,7 +406,7 @@ export class AsrManager {
         this.current = job
         const gen = this.gen
         if (!(await this.ensure()) || gen !== this.gen) {
-          if (job.final) this.emit(job, '', null)
+          this.lose(job, gen, this.st.error)
           continue
         }
         // Silero speech gate: drop music/noise/silence before whisper so it can't hallucinate on them.
@@ -394,12 +424,12 @@ export class AsrManager {
         // The server may have been stopped or replaced during the speech check above.
         const sc = await this.server(gen)
         if (!sc) {
-          if (job.final) this.emit(job, '', null)
+          this.lose(job, gen, this.st.error)
           continue
         }
         try {
           // No vocabulary in the prompt: whisper.cpp echoes the prompt on noise (phantom "Docker"/"Kubernetes").
-          const r = await this.request(sc, job.pcm, lang, requestTimeoutMs(job.pcm.length / 16))
+          const r = await this.recognize(sc, job, lang, gen)
           if (gen !== this.gen) {
             if (job.final) this.emit(job, '', null)
             continue
@@ -414,8 +444,8 @@ export class AsrManager {
           if (text) text = applyVocabulary(text, this.cfg.vocabulary)
           this.emit(job, text, r.lang && LANGS.has(r.lang) ? r.lang : null)
         } catch (e) {
-          if (gen === this.gen) this.ev.log('asr_error', { message: e instanceof Error ? e.message : String(e) })
-          if (job.final) this.emit(job, '', null)
+          if (gen === this.gen) this.ev.log('asr_error', failure(e))
+          this.lose(job, gen)
         }
       }
     } finally {
