@@ -200,6 +200,41 @@ describe('classify', () => {
     expect(classify('Спасибо, что уделили нам время и пришли сегодня к нам на встречу').kind).toBe('statement')
   })
 
+  it.each([
+    'Как у вас дела?',
+    'Как у вас дела',
+    'Как у тебя дела',
+    'Как у тебя сегодня дела?',
+    'Ну как у вас дела?',
+    'А как у вас дела?',
+    'Как у вас дела, Иван?',
+    'Как ваши дела?',
+    'Как ваши дела',
+    'Как твои дела сегодня?',
+    'Здравствуйте, как у вас дела?',
+    'Як у вас справи?',
+    'Як у вас справи',
+    'Як у тебе справи?',
+    'Як ваші справи?',
+    'Як ваші справи'
+  ])('a greeting about somebody’s affairs: %s', (text) => {
+    expect(classify(text)).toEqual({ kind: 'small_talk', confidence: 'high' })
+  })
+
+  it.each([
+    'Как у вас дела с покрытием тестами?',
+    'Как у вас дела с покрытием тестами',
+    'Как у вас сейчас дела с наймом?',
+    'Как ваши дела со сроками релиза?',
+    'Как у вас дела обстоят с тестами?',
+    'Как у вас устроено ревью?',
+    'Як у вас справи з покриттям тестами?',
+    'Як у вас справи із наймом людей?',
+    'Як у вас влаштовано ревʼю?'
+  ])('a question about affairs, not a greeting: %s', (text) => {
+    expect(classify(text)).toEqual({ kind: 'question', confidence: 'high' })
+  })
+
   it('question without question word or mark is only a low-confidence candidate', () => {
     expect(classify('ваш опыт с докером?').confidence).toBe('high')
     expect(classify('ну а докер').kind).not.toBe('question')
