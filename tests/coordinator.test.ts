@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { AnswerBoard } from '../src/main/session/board'
 import { DEFAULT_COORDINATOR, QuestionCoordinator } from '../src/main/session/coordinator'
-import { classify, similarity } from '../src/main/session/detector'
+import { classify, similarity, startsQuestion } from '../src/main/session/detector'
 import type { AnswerEvent } from '../src/shared/types'
 
 let n = 0
@@ -203,6 +203,35 @@ describe('classify', () => {
   it('question without question word or mark is only a low-confidence candidate', () => {
     expect(classify('ваш опыт с докером?').confidence).toBe('high')
     expect(classify('ну а докер').kind).not.toBe('question')
+  })
+})
+
+describe('a text of no natural length', () => {
+  const long = 'слово '.repeat(400)
+
+  it('is judged by its first 2000 characters', () => {
+    expect(classify(`${long}посмотрите на экран`).kind).toBe('statement')
+    expect(classify(`${long}какой тут алгоритм`).kind).toBe('statement')
+    expect(startsQuestion(`${long}интересно, как это работает`)).toBe(false)
+    expect(classify(`Посмотрите на экран ${long}`).kind).toBe('screen_reference')
+    expect(startsQuestion(`Расскажите про индексы ${long}`)).toBe(true)
+    // A phrase that is just long keeps all of itself.
+    expect(classify(`${'слово '.repeat(300)}какой тут алгоритм`).kind).toBe('coding_task')
+  })
+
+  it('still ends with its question mark', () => {
+    expect(classify(`${long}верно? `)).toEqual({ kind: 'question', confidence: 'high' })
+    expect(classify(`${long}верно?  да.`).kind).toBe('statement')
+  })
+
+  it('does not take long', () => {
+    for (const s of [`как дела${'. , '.repeat(6000)}x`, `как дела${', '.repeat(12_000)}x`, `как дела${'!'.repeat(24_000)}x`]) {
+      const t0 = performance.now()
+      classify(s)
+      startsQuestion(s)
+      // About 20 ms; judging all of it took over a second.
+      expect(performance.now() - t0, s.slice(0, 20)).toBeLessThan(300)
+    }
   })
 })
 

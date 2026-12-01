@@ -63,6 +63,16 @@ export function normalize(text: string): string {
     .trim()
 }
 
+// The patterns below backtrack, so on a text of no natural length they would take quadratic time.
+const MAX_JUDGED = 2000
+
+/** The beginning of a phrase, with the question mark it ends with. */
+function judged(raw: string): string {
+  const t = normalize(raw)
+  if (t.length <= MAX_JUDGED) return t
+  return t.slice(0, MAX_JUDGED) + (t.endsWith('?') ? '?' : '')
+}
+
 // A greeting or thanks may come before a question or after it; what is left of the phrase then decides what it is.
 const THANKS = String.raw`(?:спасибо(?: большое| огромное| вам| тебе| за (?:ответ|рассказ|пояснение|уточнение))*|благодарю(?: вас)?|дякую(?: вам| тобі| за (?:відповідь|розповідь))*|thank you(?: very much| so much)?(?: for (?:that|sharing|(?:the|your) answer))?|thanks(?: a lot| so much)?(?: for (?:that|sharing|(?:the|your) answer))?)`
 const GREETING = String.raw`(?:здравствуйте|здравствуй|привет|приветствую|добрый (?:день|вечер)|доброе утро|доброго дня|приятно познакомиться|рад(?:а|ы)? знакомству|привіт|вітаю|добрий (?:день|вечір)|доброго (?:дня|ранку|вечора)|приємно познайомитися|hello|hi|hey|good (?:morning|afternoon|evening)|(?:it's |it is )?nice to meet you(?: too)?)`
@@ -134,12 +144,12 @@ function stripOpener(t: string): string {
 export function startsQuestion(raw: string): boolean {
   const { kind, confidence } = classify(raw)
   if (confidence !== 'high' || (kind !== 'question' && kind !== 'coding_task')) return false
-  const s = essence(normalize(raw))
+  const s = essence(judged(raw))
   return [...LEADS, LI_PARTICLE, EMBEDDED_ASK, CODING_ORDER].some((r) => r.test(s))
 }
 
 export function classify(raw: string): Classification {
-  const t = normalize(raw)
+  const t = judged(raw)
   const n = words(t)
   if (n === 0) return { kind: 'unknown', confidence: 'low' }
   const endsQ = /\?\s*$/.test(t)
