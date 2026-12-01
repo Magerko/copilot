@@ -161,7 +161,8 @@ export class WhisperSidecar {
   private proc: ChildProcess | null = null
   // http://127.0.0.1:<port>/<secret>; every route of the server lives under the secret prefix.
   private base = ''
-  private stopping = false
+  // Grows with every start() and stop(), so a start that has been stopped, even if another followed, knows it.
+  private run = 0
   private exitCode: number | null = null
   // Last stdout/stderr lines, kept so a startup crash can be explained instead of just "завершился при запуске".
   private tail: string[] = []
@@ -180,12 +181,13 @@ export class WhisperSidecar {
   }
 
   async start(): Promise<void> {
+    const run = ++this.run
     const port = await freePort()
+    if (run !== this.run) throw new Error('stopped')
     // whisper-server has no auth and answers any Origin with ACAO *, so a web page or another local process could
     // transcribe through it or crash it with /load. I put every route under a 128-bit prefix only this process knows.
     const prefix = `/${randomBytes(16).toString('hex')}`
     this.base = `http://127.0.0.1:${port}${prefix}`
-    this.stopping = false
     this.exitCode = null
     this.tail = []
     const args = ['-m', this.opts.modelPath, '--host', '127.0.0.1', '--port', String(port), '--request-path', prefix, '-t', String(this.opts.threads)]
@@ -215,13 +217,15 @@ export class WhisperSidecar {
     proc.stdout?.on('data', onData)
     proc.stderr?.on('data', onData)
     proc.on('exit', (code) => {
+      if (this.proc === proc) this.proc = null
+      if (run !== this.run) return
       this.exitCode = code
-      this.proc = null
-      if (!this.stopping) this.opts.onExit?.(code)
+      this.opts.onExit?.(code)
     })
     const deadline = Date.now() + 60_000
     while (Date.now() < deadline) {
       if (failed) throw spawnFailure(failed)
+      if (run !== this.run) throw new Error('stopped')
       if (!this.running) throw new Error(this.startupError(t('whisper-server завершился при запуске')))
       try {
         // The server binds only after the model has loaded. /health under the prefix also proves that the answer comes
@@ -244,7 +248,7 @@ export class WhisperSidecar {
   }
 
   stop(): void {
-    this.stopping = true
+    this.run++
     this.proc?.kill()
     this.proc = null
   }

@@ -5,10 +5,46 @@ interface Piece {
   text: string
 }
 
+// I draw a streaming answer up to 30 times a second, so a model that has run away must not make that slow.
+const MAX_PARSED = 20_000
+
+/** What gets parsed and what is shown as it is. */
+function limit(text: string): [head: string, rest: string] {
+  if (text.length <= MAX_PARSED) return [text, '']
+  const line = text.lastIndexOf('\n', MAX_PARSED - 1) + 1
+  let at = line > MAX_PARSED / 2 ? line : MAX_PARSED
+  if ((text.charCodeAt(at - 1) & 0xfc00) === 0xd800) at--
+  return [text.slice(0, at), text.slice(at)]
+}
+
+const BLANKS = /[^\S\n]*/y
+const TICKS = /`*/y
+const LANG = /[\w+#.-]*/y
+
+/** Where the run of what the sticky pattern matches ends. */
+function skip(run: RegExp, text: string, at: number): number {
+  run.lastIndex = at
+  run.test(text)
+  return run.lastIndex
+}
+
+/** Where the blanks that end at that position start; a pattern anchored only at its end tries every one of them in turn. */
+function blanksBefore(text: string, at: number): number {
+  while (at > 0 && text[at - 1] !== '\n' && /\s/.test(text[at - 1])) at--
+  return at
+}
+
+function ticksBefore(text: string, at: number): number {
+  while (at > 0 && text[at - 1] === '`') at--
+  return at
+}
+
 /** Minimal markdown → React (no HTML injection path): headings, lists, fenced code, inline code, bold. */
 export function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
   const blocks: ReactNode[] = []
-  const pieces = splitFences(text.replace(/\r/g, ''), streaming)
+  const [head, rest] = limit(text.replace(/\r/g, ''))
+  if (rest) streaming = false
+  const pieces = splitFences(head, streaming)
   let key = 0
   for (const [n, piece] of pieces.entries()) {
     if (piece.code) {
@@ -47,15 +83,20 @@ export function Markdown({ text, streaming = false }: { text: string; streaming?
       blocks.push(<p key={key++}>{inline(para.join(' '))}</p>)
     }
   }
+  if (rest) blocks.push(<p key={key++} style={{ whiteSpace: 'pre-wrap' }}>{rest}</p>)
   return <div className="md">{blocks}</div>
 }
 
 /** Bold and code only, for one-line answers and bullets that must not become blocks. */
 export function MarkdownInline({ text, streaming = false }: { text: string; streaming?: boolean }) {
-  const pieces = splitFences(text.replace(/\r/g, ''), streaming)
-  return pieces.map((p, i) =>
+  const [head, rest] = limit(text.replace(/\r/g, ''))
+  if (rest) streaming = false
+  const pieces = splitFences(head, streaming)
+  const out = pieces.map((p, i) =>
     p.code ? <pre key={i}>{p.text}</pre> : <Fragment key={i}>{bold(codeSpans(p.text), streaming && i === pieces.length - 1)}</Fragment>
   )
+  if (rest) out.push(<span key="rest" style={{ whiteSpace: 'pre-wrap' }}>{rest}</span>)
+  return out
 }
 
 /** Cuts out code fences that span lines; one that opens and closes within a line is left to codeSpans. */
@@ -68,9 +109,10 @@ function splitFences(text: string, streaming: boolean): Piece[] {
   for (let from = 0; ; ) {
     const at = text.indexOf('```', from)
     if (at < 0) break
-    const ticks = /^`+/.exec(text.slice(at))![0]
-    const start = at + ticks.length
-    const lang = /^[^\S\n]*[\w+#.-]*[^\S\n]*\n/.exec(text.slice(start))?.[0] ?? ''
+    const start = skip(TICKS, text, at)
+    const ticks = text.slice(at, start)
+    const eol = skip(BLANKS, text, skip(LANG, text, skip(BLANKS, text, start)))
+    const lang = text[eol] === '\n' ? text.slice(start, eol + 1) : ''
     const close = text.indexOf(ticks, start + lang.length)
     const body = text.slice(start + lang.length, close < 0 ? undefined : close)
     if (close < 0 && !lang) {
@@ -78,10 +120,11 @@ function splitFences(text: string, streaming: boolean): Piece[] {
       if (streaming && /^[\w+#.-]*$/.test(body)) text = text.slice(0, at)
       break
     }
-    from = close < 0 ? text.length : close + /^`+/.exec(text.slice(close))![0].length
+    from = close < 0 ? text.length : skip(TICKS, text, close)
     if (!lang && !body.includes('\n')) continue
-    const indent = /(?:^|\n)([^\S\n]*)$/.exec(text.slice(0, at))?.[1]
-    const code = streaming && close < 0 ? body.replace(/\n?[^\S\n]*`{1,2}$/, '') : body
+    const edge = blanksBefore(text, at)
+    const indent = edge === 0 || text[edge - 1] === '\n' ? text.slice(edge, at) : ''
+    const code = streaming && close < 0 ? withoutClosing(body) : body
     push(false, text.slice(done, at))
     push(true, (indent ? `\n${code}`.replaceAll(`\n${indent}`, '\n').slice(1) : code).trimEnd())
     done = from
@@ -90,16 +133,31 @@ function splitFences(text: string, streaming: boolean): Piece[] {
   return pieces
 }
 
+/** The code of a fence that is still open, without the first marks of the closing one. */
+function withoutClosing(code: string): string {
+  const ticks = Math.max(ticksBefore(code, code.length), code.length - 2)
+  if (ticks === code.length) return code
+  const end = blanksBefore(code, ticks)
+  return code.slice(0, code[end - 1] === '\n' ? end - 1 : end)
+}
+
 /** A code span ends at a run of as many backticks as it starts with. */
 function codeSpans(text: string): Piece[] {
   const runs = [...text.matchAll(/`+/g)]
+  const next: (number | undefined)[] = []
+  const nearest = new Map<number, number>()
+  for (let i = runs.length - 1; i >= 0; i--) {
+    next[i] = nearest.get(runs[i][0].length)
+    nearest.set(runs[i][0].length, i)
+  }
   const pieces: Piece[] = []
   let done = 0
   for (let i = 0; i < runs.length; i++) {
-    const end = runs.findIndex((r, j) => j > i && r[0].length === runs[i][0].length)
-    if (end < 0) continue
+    const end = next[i]
+    if (end === undefined) continue
     const code = text.slice(runs[i].index + runs[i][0].length, runs[end].index)
-    pieces.push({ code: false, text: text.slice(done, runs[i].index) }, { code: true, text: /^ .*\S.* $/s.test(code) ? code.slice(1, -1) : code })
+    const padded = code.startsWith(' ') && code.endsWith(' ') && code.trim()
+    pieces.push({ code: false, text: text.slice(done, runs[i].index) }, { code: true, text: padded ? code.slice(1, -1) : code })
     done = runs[end].index + runs[end][0].length
     i = end
   }
@@ -110,7 +168,7 @@ function codeSpans(text: string): Piece[] {
 function bold(pieces: Piece[], streaming: boolean): ReactNode[] {
   if (streaming) {
     const last = pieces[pieces.length - 1]
-    last.text = last.text.replace(/`+$/, '').replace(/(^|[\s(*«"'])`+(?=[^\s`])([^`]*)$/, '$1$2')
+    last.text = last.text.slice(0, ticksBefore(last.text, last.text.length)).replace(/(^|[\s(*«"'])`+(?=[^\s`])([^`]*)$/, '$1$2')
   }
   const out: ReactNode[] = []
   let open = -1

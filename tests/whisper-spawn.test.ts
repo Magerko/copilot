@@ -104,3 +104,72 @@ describe('an engine that cannot be started', () => {
     expect(sc.running).toBe(true)
   })
 })
+
+// The port is asked for before there is a process to kill.
+describe('a server stopped while it looks for a port', () => {
+  const procs: Proc[] = []
+  beforeEach(() => {
+    procs.length = 0
+    fake.spawn = () => {
+      const proc = new Proc(42)
+      procs.push(proc)
+      return proc
+    }
+  })
+  const settle = () => new Promise((r) => setTimeout(r, 50))
+
+  it('is not started', async () => {
+    const { mgr, log } = manager(exe('x.exe'), healthy)
+    const start = mgr.ensure()
+    mgr.stop()
+    expect(await start).toBe(false)
+    await settle()
+    expect(procs).toHaveLength(0)
+    expect(mgr.status).toMatchObject({ running: false, error: null })
+    expect(log).not.toHaveBeenCalled()
+  })
+
+  it('is started once when wanted again', async () => {
+    const { mgr } = manager(exe('x.exe'), healthy)
+    const first = mgr.ensure()
+    mgr.stop()
+    const second = mgr.ensure()
+    expect(await first).toBe(false)
+    expect(await second).toBe(true)
+    await settle()
+    expect(procs).toHaveLength(1)
+    expect(mgr.status).toMatchObject({ running: true, error: null })
+    mgr.stop()
+    expect(procs[0].kill).toHaveBeenCalledTimes(1)
+  })
+
+  it('has one process even when one sidecar is stopped and started at once', async () => {
+    const exits: (number | null)[] = []
+    const sc = new WhisperSidecar({ serverPath: exe('x.exe'), modelPath: 'm', threads: 1, onExit: (c) => exits.push(c) }, healthy as never)
+    const first = sc.start().catch(String)
+    sc.stop()
+    const second = sc.start()
+    expect(await first).toContain('stopped')
+    await second
+    expect(procs).toHaveLength(1)
+    // The stopped one exits late, and that is no crash of the next.
+    sc.stop()
+    await sc.start()
+    procs[0].emit('exit', 1)
+    expect(sc.running).toBe(true)
+    expect(exits).toEqual([])
+    procs[1].emit('exit', 2)
+    expect(sc.running).toBe(false)
+    expect(exits).toEqual([2])
+  })
+
+  it('that is already loading is killed and does not come up', async () => {
+    const { mgr } = manager(exe('x.exe'), refused)
+    const start = mgr.ensure()
+    await vi.waitFor(() => expect(procs).toHaveLength(1))
+    mgr.stop()
+    expect(await start).toBe(false)
+    expect(procs[0].kill).toHaveBeenCalledTimes(1)
+    expect(procs).toHaveLength(1)
+  })
+})

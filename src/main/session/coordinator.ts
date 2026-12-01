@@ -41,7 +41,8 @@ export const DEFAULT_COORDINATOR: CoordinatorOptions = {
   maxSpanMs: 60_000
 }
 
-// The end of a cut phrase and the start of its tail are timed by different clocks.
+// The end of a phrase is timed by the clock and the start of the next one by the frames it has gathered, so behind a short pause
+// the two can come out a little overlapped.
 const CLOCK_JITTER_MS = 300
 // How far behind a cut its tail may start. The cut takes 240 ms of the pause and the preroll of the next phrase as much again,
 // so this is a real pause of up to 2 s: a breath or a search for a word. A longer one usually ends the turn.
@@ -95,13 +96,17 @@ export class QuestionCoordinator {
     if (later.some((p) => p.u.source === source)) return false
     if (held?.u.source !== source || !this.fits(held.text, held.u.startMs, startMs)) return false
     const gap = startMs - held.u.endMs
-    if (gap >= 0 && gap <= this.opts.continuationGapMs) return true
+    if (this.follows(gap)) return true
     const { kind, confidence } = classify(partial)
     return kind === 'follow_up' && confidence === 'high' && gap <= this.opts.followUpWindowMs
   }
 
   private fits(text: string, startMs: number, endMs: number): boolean {
     return text.length <= this.opts.maxChars && endMs - startMs <= this.opts.maxSpanMs
+  }
+
+  private follows(gap: number): boolean {
+    return gap >= -CLOCK_JITTER_MS && gap <= this.opts.continuationGapMs
   }
 
   private queue() {
@@ -156,7 +161,7 @@ export class QuestionCoordinator {
         return { type: 'duplicate', of: waiting.questionId }
       }
       // The rest of a question that waits belongs to it, not to the one being read.
-      const more = gap >= 0 && gap <= this.opts.continuationGapMs && kind !== 'unknown'
+      const more = this.follows(gap) && kind !== 'unknown'
       const full = `${waiting.text} ${more ? '' : '→ '}${text}`
       if ((more || (kind === 'follow_up' && confidence === 'high' && gap <= this.opts.followUpWindowMs)) && this.fits(full, waiting.u.startMs, u.endMs)) {
         tracked.consumed = true
@@ -177,7 +182,7 @@ export class QuestionCoordinator {
         if (open && allow !== 'none') return { ...this.revise(a, full, u.endMs, mergeKind(a.kind, kind)), tail: true }
         return this.propose(full, { ...u, text: full, startMs: a.startMs }, mergeKind(a.kind, kind), true)
       }
-      const joins = gap >= 0 && gap <= this.opts.continuationGapMs && kind !== 'unknown' && this.fits(full, a.startMs, u.endMs)
+      const joins = this.follows(gap) && kind !== 'unknown' && this.fits(full, a.startMs, u.endMs)
       const revisable = open && allow === 'any'
       if (revisable && joins) {
         tracked.consumed = true

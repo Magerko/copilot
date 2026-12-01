@@ -54,11 +54,11 @@ const { AsrManager, MAX_BACKLOG_MS, requestTimeoutMs } = await import('../src/ma
 
 const CFG: AsrConfig = { backend: 'cpu', model: 'small', language: 'uk', vocabulary: [], threads: 8 }
 
-function setup(opts: AsrManagerOptions = {}) {
+function setup(opts: AsrManagerOptions = {}, silero?: { speechSeconds(pcm: Int16Array): Promise<number> }) {
   servers.length = 0
   const assets = { serverPath: () => '/bin/whisper-server', hasModel: () => true, modelPath: (m: string) => `/models/${m}.bin` }
   const ev = { status: () => {}, segment: vi.fn(), log: vi.fn(), notice: vi.fn() }
-  const mgr = new AsrManager(assets as never, (() => Promise.reject(new Error('no net'))) as never, CFG, ev, undefined, opts)
+  const mgr = new AsrManager(assets as never, (() => Promise.reject(new Error('no net'))) as never, CFG, ev, silero as never, opts)
   return { mgr, ev }
 }
 
@@ -350,5 +350,119 @@ describe('AsrManager jobs during a start', () => {
     servers[0].finishStart()
     await vi.waitFor(() => expect(ev.segment).toHaveBeenCalledWith(expect.objectContaining({ text: 'привіт', isFinal: true })))
     expect(servers).toHaveLength(1)
+  })
+})
+
+describe('AsrManager after a stop', () => {
+  // The speech check answers when the test says so.
+  function gate() {
+    const checks: { answer: (seconds: number) => void }[] = []
+    return { checks, speechSeconds: () => new Promise<number>((answer) => checks.push({ answer })) }
+  }
+  const settle = () => new Promise((r) => setTimeout(r, 20))
+
+  for (const final of [true, false])
+    it(`a ${final ? 'phrase' : 'partial'} in the speech check does not bring the server back`, async () => {
+      autoStart = true
+      const silero = gate()
+      const { mgr, ev } = setup({}, silero)
+      mgr.push(job(final))
+      await vi.waitFor(() => expect(silero.checks).toHaveLength(1))
+      mgr.stop()
+      silero.checks[0].answer(1)
+      await settle()
+      expect(servers).toHaveLength(1)
+      expect(servers[0].stopped).toBe(true)
+      expect(mgr.status.running).toBe(false)
+      expect(ev.segment.mock.calls.map(([x]) => [x.text, x.isFinal])).toEqual(final ? [['', true]] : [])
+      await mgr.settled(['remote'])
+      expect(ev.log).not.toHaveBeenCalled()
+    })
+
+  it('the next session starts one server and hears only its own phrases', async () => {
+    autoStart = true
+    const silero = gate()
+    const { mgr, ev } = setup({}, silero)
+    mgr.push({ ...job(), utteranceId: 'old' })
+    await vi.waitFor(() => expect(silero.checks).toHaveLength(1))
+    mgr.stop()
+    mgr.resetSession()
+    expect(await mgr.ensure()).toBe(true)
+    mgr.push({ ...job(), sessionId: 's2', utteranceId: 'new' })
+    silero.checks[0].answer(1)
+    await vi.waitFor(() => expect(silero.checks).toHaveLength(2))
+    silero.checks[1].answer(1)
+    await vi.waitFor(() => expect(ev.segment).toHaveBeenCalledWith(expect.objectContaining({ segmentId: 'new', text: 'привіт' })))
+    expect(ev.segment).not.toHaveBeenCalledWith(expect.objectContaining({ segmentId: 'old', text: 'привіт' }))
+    expect(servers.map((x) => x.stopped)).toEqual([true, false])
+  })
+
+  it('neither does a phrase that waits for the server to start', async () => {
+    const { mgr, ev } = setup()
+    mgr.push(job())
+    await settle()
+    mgr.stop()
+    servers[0].finishStart()
+    await settle()
+    expect(servers.map((x) => x.stopped)).toEqual([true])
+    expect(ev.segment).toHaveBeenCalledWith(expect.objectContaining({ text: '', isFinal: true }))
+  })
+
+  it('nor one that waits for the warm-up, which fails with the server', async () => {
+    autoStart = true
+    let fail = () => {}
+    const warmup = vi.spyOn(FakeSidecar.prototype, 'transcribe').mockImplementation(() => new Promise((_, reject) => (fail = () => reject(new Error('fetch failed')))))
+    const { mgr, ev } = setup()
+    mgr.push(job())
+    await settle()
+    expect(warmup).toHaveBeenCalledTimes(1)
+    mgr.stop()
+    fail()
+    await settle()
+    warmup.mockRestore()
+    expect(servers.map((x) => x.stopped)).toEqual([true])
+    expect(ev.segment).toHaveBeenCalledWith(expect.objectContaining({ text: '', isFinal: true }))
+  })
+
+  it('the restart of a crashed server is called off', async () => {
+    vi.useFakeTimers()
+    autoStart = true
+    const { mgr } = setup()
+    await mgr.ensure()
+    servers[0].crash()
+    await vi.advanceTimersByTimeAsync(500)
+    mgr.stop()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(servers).toHaveLength(1)
+    expect(await mgr.ensure()).toBe(true)
+    expect(servers).toHaveLength(2)
+  })
+
+  it('a switch of the model is no stop: the phrase in the speech check goes to the new server', async () => {
+    autoStart = true
+    const silero = gate()
+    const { mgr, ev } = setup({}, silero)
+    mgr.push(job())
+    await vi.waitFor(() => expect(silero.checks).toHaveLength(1))
+    mgr.setConfig({ ...CFG, model: 'turbo' })
+    silero.checks[0].answer(1)
+    await vi.waitFor(() => expect(ev.segment).toHaveBeenCalledWith(expect.objectContaining({ text: 'привіт', isFinal: true })))
+    expect(servers.map((x) => x.stopped)).toEqual([true, false])
+  })
+
+  it('nothing starts the server once the app is quitting', async () => {
+    autoStart = true
+    const silero = gate()
+    const { mgr, ev } = setup({}, silero)
+    mgr.push(job())
+    await vi.waitFor(() => expect(silero.checks).toHaveLength(1))
+    mgr.dispose()
+    silero.checks[0].answer(1)
+    expect(await mgr.ensure()).toBe(false)
+    mgr.setConfig({ ...CFG, model: 'turbo' })
+    mgr.push({ ...job(), utteranceId: 'late' })
+    await settle()
+    expect(servers.map((x) => x.stopped)).toEqual([true])
+    expect(ev.segment.mock.calls.map(([x]) => x.text)).toEqual(['', ''])
   })
 })

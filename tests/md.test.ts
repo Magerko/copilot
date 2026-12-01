@@ -150,3 +150,46 @@ describe('fences in blocks and bullets', () => {
             for (const [, tag] of out.matchAll(/<\/?([^\s>]+)[^>]*>/g)) expect(['div', 'p', 'pre', 'code', 'strong'], out).toContain(tag)
   })
 })
+
+describe('a hostile or endless answer', () => {
+  const N = 19_900
+  const text = (out: string) => out.replace(/<[^>]*>/g, '')
+
+  it.each([
+    ['a fence, blanks and no end of line', '```' + ' '.repeat(N) + '!'],
+    ['an open fence of blanks', '```\n' + ' '.repeat(N) + 'x'],
+    ['a code span that starts with a blank', '` ' + 'a '.repeat(N / 2) + 'x`'],
+    ['a long run of backticks', 'a ' + '`'.repeat(N) + ' a']
+  ])('does not take long: %s', (_, s) => {
+    for (const render of [html, block]) {
+      render(s, true)
+      const t0 = performance.now()
+      // A third of a second of streaming. It takes about 10 ms; the patterns I used before needed 500 and more.
+      for (let i = 0; i < 10; i++) render(s, true)
+      expect(performance.now() - t0).toBeLessThan(300)
+    }
+  })
+
+  it('is drawn as text from some point on, and nothing of it is lost', () => {
+    const bold = '**a** '.repeat(8000)
+    for (const render of [html, block]) {
+      for (const streaming of [true, false]) {
+        const out = render(bold, streaming)
+        expect(out.split('<strong>').length - 1).toBe(Math.floor(20_000 / 6))
+        expect(text(out).replaceAll('*', '').trim()).toBe('a '.repeat(8000).trim())
+      }
+    }
+    const lines = Array.from({ length: 5000 }, (_, i) => `- строка ${i} <b>`).join('\n')
+    const shown = text(block(lines)).replace(/&lt;b&gt;/g, '')
+    for (const i of [0, 1200, 2500, 4999]) expect(shown).toContain(`строка ${i} `)
+    expect(block(lines)).not.toContain('<b>')
+    expect(block('```js\n' + 'x = 1\n'.repeat(5000) + '```\nконец').match(/x = 1/g)).toHaveLength(5000)
+  })
+
+  it('keeps the marks and the characters where it changes', () => {
+    for (const render of [html, block]) {
+      expect(text(render('a'.repeat(19_998) + '**b' + 'c'.repeat(100), true))).toBe('a'.repeat(19_998) + '**b' + 'c'.repeat(100))
+      expect(render('a'.repeat(19_999) + '\u{1f600}' + 'c'.repeat(100))).toContain('\u{1f600}')
+    }
+  })
+})

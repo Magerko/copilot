@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { AnswerBoard } from '../src/main/session/board'
 import { DEFAULT_COORDINATOR, QuestionCoordinator } from '../src/main/session/coordinator'
-import { classify, similarity } from '../src/main/session/detector'
+import { classify, similarity, startsQuestion } from '../src/main/session/detector'
 import type { AnswerEvent } from '../src/shared/types'
 
 let n = 0
@@ -203,6 +203,35 @@ describe('classify', () => {
   it('question without question word or mark is only a low-confidence candidate', () => {
     expect(classify('ваш опыт с докером?').confidence).toBe('high')
     expect(classify('ну а докер').kind).not.toBe('question')
+  })
+})
+
+describe('a text of no natural length', () => {
+  const long = 'слово '.repeat(400)
+
+  it('is judged by its first 2000 characters', () => {
+    expect(classify(`${long}посмотрите на экран`).kind).toBe('statement')
+    expect(classify(`${long}какой тут алгоритм`).kind).toBe('statement')
+    expect(startsQuestion(`${long}интересно, как это работает`)).toBe(false)
+    expect(classify(`Посмотрите на экран ${long}`).kind).toBe('screen_reference')
+    expect(startsQuestion(`Расскажите про индексы ${long}`)).toBe(true)
+    // A phrase that is just long keeps all of itself.
+    expect(classify(`${'слово '.repeat(300)}какой тут алгоритм`).kind).toBe('coding_task')
+  })
+
+  it('still ends with its question mark', () => {
+    expect(classify(`${long}верно? `)).toEqual({ kind: 'question', confidence: 'high' })
+    expect(classify(`${long}верно?  да.`).kind).toBe('statement')
+  })
+
+  it('does not take long', () => {
+    for (const s of [`как дела${'. , '.repeat(6000)}x`, `как дела${', '.repeat(12_000)}x`, `как дела${'!'.repeat(24_000)}x`]) {
+      const t0 = performance.now()
+      classify(s)
+      startsQuestion(s)
+      // About 20 ms; judging all of it took over a second.
+      expect(performance.now() - t0, s.slice(0, 20)).toBeLessThan(300)
+    }
   })
 })
 
@@ -409,11 +438,96 @@ describe('QuestionCoordinator', () => {
   })
 
   it('without a press overlapping timestamps and short texts are not merged', () => {
-    for (const text of ['Как он работает в Java?', 'в Java']) {
+    for (const [text, startMs] of [
+      ['Как он работает в Java?', 1650],
+      ['в Java', 1900]
+    ] as const) {
       const c = coord()
       c.onUtterance({ source: 'remote', text: 'Как работает сборщик мусора?', startMs: 0, endMs: 2000 })
-      expect(c.onUtterance({ source: 'remote', text, startMs: 1900, endMs: 3000 }).type).not.toBe('revise')
+      expect(c.onUtterance({ source: 'remote', text, startMs, endMs: 3000 }).type).not.toBe('revise')
     }
+  })
+
+  // A pause of 0.7–1 s: the phrase ends by the clock after 700 ms of it, the next one starts by its frames with the preroll.
+  describe('behind a short pause that the clocks put at a little less than nothing', () => {
+    const Q = 'Как вы спроектируете базу данных'
+    const tails = ['для большого интернет-магазина', 'и какие индексы']
+    const near = [-5, -20, -300]
+    const u = (text: string, startMs: number, source: 'remote' | 'user' = 'remote') => ({ source, text, startMs, endMs: startMs + 1500 })
+
+    function asked(state: 'open' | 'answered' | 'waiting') {
+      const c = coord(true)
+      const d = c.onUtterance(u(Q, 10_000))
+      if (d.type !== 'new') throw new Error(d.type)
+      if (state !== 'waiting') {
+        if (state === 'answered') c.markAnswered(d.question.questionId, 1)
+        return { c, end: 11_500 }
+      }
+      const w = coord(true)
+      w.onUtterance(u('Что такое мьютекс и семафор?', 0))
+      w.onUtterance(u(Q, 10_000), true)
+      if (w.waiting?.text !== Q) throw new Error('not waiting')
+      return { c: w, end: 11_500 }
+    }
+
+    it('the tail joins the open question', () => {
+      for (const tail of tails)
+        for (const gap of near) {
+          const { c, end } = asked('open')
+          const d = c.onUtterance(u(tail, end + gap))
+          expect(d.type === 'revise' && d.question.text, `${tail} ${gap}`).toBe(`${Q} ${tail}`)
+        }
+    })
+
+    it('it waits with the question whose answer is ready', () => {
+      for (const tail of tails)
+        for (const gap of near) {
+          const { c, end } = asked('answered')
+          c.onUtterance(u(tail, end + gap), true)
+          expect(c.candidates, `${tail} ${gap}`).toMatchObject([{ text: `${Q} ${tail}`, held: true }])
+          expect(c.active).toMatchObject({ text: Q, revision: 1 })
+        }
+    })
+
+    it('it joins the question that waits, which is not answered before it', () => {
+      for (const tail of tails)
+        for (const gap of near) {
+          const { c, end } = asked('waiting')
+          expect(c.mayContinueWaiting('remote', end + gap, 'для'), `${tail} ${gap}`).toBe(true)
+          c.onUtterance(u(tail, end + gap), true)
+          expect(c.waiting?.text, `${tail} ${gap}`).toBe(`${Q} ${tail}`)
+        }
+    })
+
+    it('a longer overlap is no pause, as before', () => {
+      for (const state of ['open', 'answered', 'waiting'] as const)
+        for (const tail of tails) {
+          const { c, end } = asked(state)
+          const before = [c.active?.text, ...c.candidates.map((x) => x.text)]
+          expect(c.mayContinueWaiting('remote', end - 350, 'для')).toBe(false)
+          expect(c.onUtterance(u(tail, end - 350), true).type, `${state} ${tail}`).toBe('ignore')
+          expect([c.active?.text, ...c.candidates.map((x) => x.text)]).toEqual(before)
+        }
+    })
+
+    it('what another person says does not join', () => {
+      for (const state of ['open', 'answered', 'waiting'] as const)
+        for (const tail of tails)
+          for (const gap of [...near, 0, 400]) {
+            const { c, end } = asked(state)
+            const before = [c.active?.text, ...c.candidates.map((x) => x.text)]
+            expect(c.mayContinueWaiting('user', end + gap, 'для')).toBe(false)
+            c.onUtterance(u(tail, end + gap, 'user'), true)
+            expect([c.active?.text, ...c.candidates.map((x) => x.text)], `${state} ${tail} ${gap}`).toEqual(before)
+          }
+    })
+
+    it('a short text still does not join, nor does a repetition', () => {
+      for (const text of ['угу да', Q]) {
+        const { c, end } = asked('open')
+        expect(c.onUtterance(u(text, end - 20)).type).not.toBe('revise')
+      }
+    })
   })
 
   describe('while an answer is being read', () => {
@@ -461,7 +575,7 @@ describe('QuestionCoordinator', () => {
     it('what was not a continuation before does not become a waiting question', () => {
       const cases: [string, Parameters<QuestionCoordinator['onUtterance']>[0]][] = [
         ['too late', say('и про поколения объектов в куче', 5600, 8000)],
-        ['overlapping', say('и про поколения объектов в куче', 1900, 4000)],
+        ['overlapping', say('и про поколения объектов в куче', 1650, 4000)],
         ['unknown', say('в куче', 2500, 3000)],
         ['small talk', say('Спасибо', 2500, 3000)],
         ['my voice', { ...say('и про поколения объектов в куче', 2500, 4000), source: 'user' }],
