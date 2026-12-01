@@ -43,6 +43,13 @@ describe('the list of installed files', () => {
     expect(m.copilotTopNames).toEqual(['Copilot.exe', `Uninstall ${productName}.exe`, 'a$$b.txt', 'locales', 'resources'])
   })
 
+  it('stops the build at a name NSIS would read as something else', () => {
+    for (const f of ['a${INSTDIR}b.txt', '${x', 'resources\\$%TEMP%.txt', 'dir$\\next.txt']) {
+      expect(() => manifest(['Copilot.exe', f]), f).toThrow(`"${f}": the NSIS uninstaller would look for another file`)
+    }
+    for (const f of ['$INSTDIR.txt', 'a$(x).txt', 'a$$b.txt', 'a$', '{x}%y%.txt']) manifest([f])
+  })
+
   it('is read from the packaged folder', () => {
     const dir = mkdtempSync(join(tmpdir(), 'copilot-pack-'))
     try {
