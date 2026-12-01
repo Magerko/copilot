@@ -16,7 +16,7 @@ import {
 } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
-import { cpus, homedir, release, totalmem } from 'node:os'
+import { cpus, homedir, release, totalmem, userInfo } from 'node:os'
 import { join } from 'node:path'
 import type { PrivacyPane } from '@shared/media'
 import type {
@@ -56,6 +56,7 @@ import { checkEndpoint, NetGuard } from './net/guard'
 import { PRESETS } from './providers/presets'
 import { ProviderRegistry } from './providers/registry'
 import { runStream } from './providers/runner'
+import { qaDataDir } from './qaData'
 import { Ocr } from './screen/ocr'
 import { msgStatus, SessionManager } from './session/manager'
 import { SpeechSettler } from './session/settle'
@@ -72,18 +73,21 @@ bypassProxyForLoopback(process.env)
 if (forbiddenSwitch(app, __COPILOT_QA__)) process.exit(1)
 ignoreDevServer(app, process.env)
 requireValidCertificates(app, process.env)
-app.setAppUserModelId('app.copilot')
+app.setAppUserModelId(__COPILOT_QA__ ? 'app.copilot.qa' : 'app.copilot')
 // I keep runtime data outside OneDrive/Cyrillic paths: whisper.cpp opens model files with ANSI APIs.
 // The app was renamed kairos-m → copilot; I move the old data folder once so settings and models carry over.
 const dataHome = app.getPath('appData')
 const newData = join(dataHome, 'copilot')
 const oldData = join(dataHome, 'kairos-m')
+const qaData = __COPILOT_QA__
+  ? qaDataDir({ switched: app.commandLine.getSwitchValue('user-data-dir'), appData: dataHome, home: homedir(), ownHome: userInfo().homedir })
+  : null
 try {
-  if (!existsSync(newData) && existsSync(oldData)) renameSync(oldData, newData)
+  if (!qaData && !existsSync(newData) && existsSync(oldData)) renameSync(oldData, newData)
 } catch {
   // a locked file aborts the move; fall back to whichever folder exists
 }
-app.setPath('userData', existsSync(newData) ? newData : oldData)
+app.setPath('userData', qaData ?? (existsSync(newData) ? newData : oldData))
 // I key the lock by userData, so it has to come after setPath; app.quit() alone would leave this module
 // running, and a second instance would run migrations and mark the live session as interrupted.
 if (!app.requestSingleInstanceLock()) process.exit(0)
