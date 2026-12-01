@@ -2,7 +2,17 @@
 
 [English](README.md) · **Русский** · [Українська](README.uk.md) · [简体中文](README.zh.md)
 
-[![CI](https://github.com/Magerko/copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/Magerko/copilot/actions/workflows/ci.yml)
+<p>
+  <a href="https://github.com/Magerko/copilot/stargazers"><img alt="Звёзды" src="https://img.shields.io/github/stars/Magerko/copilot?style=for-the-badge&amp;label=%D0%97%D0%B2%D1%91%D0%B7%D0%B4%D1%8B&amp;labelColor=1f2430&amp;logo=github&amp;color=f5b301"></a>
+  <a href="https://github.com/Magerko/copilot/releases"><img alt="Загрузки" src="https://img.shields.io/github/downloads/Magerko/copilot/total?style=for-the-badge&amp;label=%D0%97%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8&amp;labelColor=1f2430&amp;color=2ea44f"></a>
+  <a href="https://github.com/Magerko/copilot/releases/latest"><img alt="Версия" src="https://img.shields.io/github/v/release/Magerko/copilot?style=for-the-badge&amp;label=%D0%92%D0%B5%D1%80%D1%81%D0%B8%D1%8F&amp;labelColor=1f2430&amp;color=3b82f6"></a>
+  <a href="https://github.com/Magerko/copilot/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Magerko/copilot/ci.yml?branch=main&amp;style=for-the-badge&amp;label=CI&amp;labelColor=1f2430&amp;logo=githubactions&amp;logoColor=white"></a>
+  <br>
+  <a href="https://github.com/Magerko/copilot/forks"><img alt="Форки" src="https://img.shields.io/github/forks/Magerko/copilot?style=for-the-badge&amp;label=%D0%A4%D0%BE%D1%80%D0%BA%D0%B8&amp;labelColor=1f2430&amp;color=8b5cf6"></a>
+  <a href="https://github.com/Magerko/copilot/commits/main"><img alt="Обновлено" src="https://img.shields.io/github/last-commit/Magerko/copilot/main?style=for-the-badge&amp;label=%D0%9E%D0%B1%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%BE&amp;labelColor=1f2430&amp;color=0ea5e9"></a>
+  <a href="https://github.com/Magerko/copilot/releases/latest"><img alt="Платформа" src="https://img.shields.io/badge/%D0%9F%D0%BB%D0%B0%D1%82%D1%84%D0%BE%D1%80%D0%BC%D0%B0-Windows%20%7C%20macOS-64748b?style=for-the-badge&amp;label=%D0%9F%D0%BB%D0%B0%D1%82%D1%84%D0%BE%D1%80%D0%BC%D0%B0&amp;labelColor=1f2430&amp;color=64748b"></a>
+  <a href="https://github.com/Magerko/copilot/blob/main/LICENSE"><img alt="Лицензия" src="https://img.shields.io/github/license/Magerko/copilot?style=for-the-badge&amp;label=%D0%9B%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F&amp;labelColor=1f2430&amp;color=64748b"></a>
+</p>
 
 Слушает разговор, распознаёт речь локально, замечает вопросы и показывает короткий
 ответ в небольшом оверлее — с опорой на загруженные документы. Windows; macOS на Apple Silicon — экспериментально (см. ниже).

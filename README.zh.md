@@ -2,7 +2,17 @@
 
 [English](README.md) · [Русский](README.ru.md) · [Українська](README.uk.md) · **简体中文**
 
-[![CI](https://github.com/Magerko/copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/Magerko/copilot/actions/workflows/ci.yml)
+<p>
+  <a href="https://github.com/Magerko/copilot/stargazers"><img alt="星标" src="https://img.shields.io/github/stars/Magerko/copilot?style=for-the-badge&amp;label=%E6%98%9F%E6%A0%87&amp;labelColor=1f2430&amp;logo=github&amp;color=f5b301"></a>
+  <a href="https://github.com/Magerko/copilot/releases"><img alt="下载" src="https://img.shields.io/github/downloads/Magerko/copilot/total?style=for-the-badge&amp;label=%E4%B8%8B%E8%BD%BD&amp;labelColor=1f2430&amp;color=2ea44f"></a>
+  <a href="https://github.com/Magerko/copilot/releases/latest"><img alt="版本" src="https://img.shields.io/github/v/release/Magerko/copilot?style=for-the-badge&amp;label=%E7%89%88%E6%9C%AC&amp;labelColor=1f2430&amp;color=3b82f6"></a>
+  <a href="https://github.com/Magerko/copilot/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Magerko/copilot/ci.yml?branch=main&amp;style=for-the-badge&amp;label=CI&amp;labelColor=1f2430&amp;logo=githubactions&amp;logoColor=white"></a>
+  <br>
+  <a href="https://github.com/Magerko/copilot/forks"><img alt="复刻" src="https://img.shields.io/github/forks/Magerko/copilot?style=for-the-badge&amp;label=%E5%A4%8D%E5%88%BB&amp;labelColor=1f2430&amp;color=8b5cf6"></a>
+  <a href="https://github.com/Magerko/copilot/commits/main"><img alt="最近更新" src="https://img.shields.io/github/last-commit/Magerko/copilot/main?style=for-the-badge&amp;label=%E6%9C%80%E8%BF%91%E6%9B%B4%E6%96%B0&amp;labelColor=1f2430&amp;color=0ea5e9"></a>
+  <a href="https://github.com/Magerko/copilot/releases/latest"><img alt="平台" src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%20%7C%20macOS-64748b?style=for-the-badge&amp;label=%E5%B9%B3%E5%8F%B0&amp;labelColor=1f2430&amp;color=64748b"></a>
+  <a href="https://github.com/Magerko/copilot/blob/main/LICENSE"><img alt="许可证" src="https://img.shields.io/github/license/Magerko/copilot?style=for-the-badge&amp;label=%E8%AE%B8%E5%8F%AF%E8%AF%81&amp;labelColor=1f2430&amp;color=64748b"></a>
+</p>
 
 聆听对话，在本地识别语音，发现问题，并在一个小悬浮窗中给出简短回答 —— 回答以您上传的文档为依据。适用于 Windows；Apple Silicon 上的 macOS 版为实验性（见下文）。
 

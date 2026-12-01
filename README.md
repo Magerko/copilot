@@ -2,7 +2,17 @@
 
 **English** · [Русский](README.ru.md) · [Українська](README.uk.md) · [简体中文](README.zh.md)
 
-[![CI](https://github.com/Magerko/copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/Magerko/copilot/actions/workflows/ci.yml)
+<p>
+  <a href="https://github.com/Magerko/copilot/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/Magerko/copilot?style=for-the-badge&amp;label=Stars&amp;labelColor=1f2430&amp;logo=github&amp;color=f5b301"></a>
+  <a href="https://github.com/Magerko/copilot/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Magerko/copilot/total?style=for-the-badge&amp;label=Downloads&amp;labelColor=1f2430&amp;color=2ea44f"></a>
+  <a href="https://github.com/Magerko/copilot/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Magerko/copilot?style=for-the-badge&amp;label=Release&amp;labelColor=1f2430&amp;color=3b82f6"></a>
+  <a href="https://github.com/Magerko/copilot/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Magerko/copilot/ci.yml?branch=main&amp;style=for-the-badge&amp;label=CI&amp;labelColor=1f2430&amp;logo=githubactions&amp;logoColor=white"></a>
+  <br>
+  <a href="https://github.com/Magerko/copilot/forks"><img alt="Forks" src="https://img.shields.io/github/forks/Magerko/copilot?style=for-the-badge&amp;label=Forks&amp;labelColor=1f2430&amp;color=8b5cf6"></a>
+  <a href="https://github.com/Magerko/copilot/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/Magerko/copilot/main?style=for-the-badge&amp;label=Last%20commit&amp;labelColor=1f2430&amp;color=0ea5e9"></a>
+  <a href="https://github.com/Magerko/copilot/releases/latest"><img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-64748b?style=for-the-badge&amp;label=Platform&amp;labelColor=1f2430&amp;color=64748b"></a>
+  <a href="https://github.com/Magerko/copilot/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/Magerko/copilot?style=for-the-badge&amp;label=License&amp;labelColor=1f2430&amp;color=64748b"></a>
+</p>
 
 Listens to a conversation, transcribes speech locally, notices questions and shows a short
 answer in a small overlay, grounded in the documents you uploaded. Windows; macOS on Apple Silicon is experimental (see below).
