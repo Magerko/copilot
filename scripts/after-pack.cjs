@@ -10,7 +10,7 @@ function installedFiles(appOutDir) {
     .map((e) => join(e.parentPath, e.name).slice(appOutDir.length + 1).replaceAll('/', '\\'))
 }
 
-/** The list resources/installer.nsh deletes by; the uninstaller goes last, so a failed removal can be repeated. */
+/** The list resources/installer.nsh deletes by; the uninstaller goes last, after everything else is gone. */
 function manifest(packaged) {
   const files = [...new Set([...packaged, ...ADDED])].sort((a, b) => ADDED.indexOf(a) - ADDED.indexOf(b) || (a < b ? -1 : 1))
   const dirs = new Set()

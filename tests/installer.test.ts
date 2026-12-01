@@ -73,6 +73,19 @@ describe('the installer script', () => {
     expect(code).not.toMatch(/Delete\s.*\*/i)
   })
 
+  it('keeps the uninstaller and stops while a file is left, so the removal can be repeated', () => {
+    const code = nsh.replaceAll('\r\n', '\n').replace(/^\s*#.*\n/gm, '')
+    expect(code).toMatch(/!macro copilotDelete NAME\s+Push "\$\{NAME\}"\s+Call un\.copilotDelete\s+!macroend/)
+    expect(code).toMatch(
+      /Function un\.copilotDelete\s+Exch \$R0\s+\$\{if\} \$copilotBusy == ""\s+\$\{orIf\} \$R0 != "\$\{UNINSTALL_FILENAME\}"\s+Delete "\$INSTDIR\\\$R0"/
+    )
+    const removal = /^!macro customRemoveFiles\n([\s\S]*?)^!macroend/m.exec(code)![1]
+    // Abort is what keeps the registry entries and makes the exit code 2; RMDir comes after it.
+    expect(removal).toMatch(
+      /copilotFiles copilotDelete\s+\$\{ifNot\} \$\{isUpdated\}\s+\$\{andIf\} \$copilotBusy != ""[\s\S]*\n    Abort "\$R0"\n  \$\{endIf\}\n[\s\S]*RMDir "\$INSTDIR"/
+    )
+  })
+
   it('refuses a foreign folder both silently and in the wizard', () => {
     expect(nsh).toMatch(/!macro customInit[\s\S]*Call copilotCheckDir[\s\S]*SetErrorLevel 3\s+Quit/)
     expect(nsh).toMatch(/!macro customPageAfterChangeDir\s+Page custom copilotDirPage/)
