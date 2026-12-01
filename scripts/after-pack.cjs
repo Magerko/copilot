@@ -10,8 +10,11 @@ function installedFiles(appOutDir) {
     .map((e) => join(e.parentPath, e.name).slice(appOutDir.length + 1).replaceAll('/', '\\'))
 }
 
-/** The list resources/installer.nsh deletes by; the uninstaller goes last, so a failed removal can be repeated. */
+/** The list resources/installer.nsh deletes by; the uninstaller goes last, after everything else is gone. */
 function manifest(packaged) {
+  // The preprocessor expands ${X}, $%X% and $\n before it looks at $$, so no escape would keep such a name as it is.
+  const bad = packaged.find((f) => /\$[{%\\]/.test(f))
+  if (bad) throw new Error(`"${bad}": the NSIS uninstaller would look for another file, because \${, $% and $\\ in a name are expanded. Rename it or keep it out of the package`)
   const files = [...new Set([...packaged, ...ADDED])].sort((a, b) => ADDED.indexOf(a) - ADDED.indexOf(b) || (a < b ? -1 : 1))
   const dirs = new Set()
   for (const f of files) for (let d = f; (d = d.slice(0, Math.max(0, d.lastIndexOf('\\')))); ) dirs.add(d)

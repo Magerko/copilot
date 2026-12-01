@@ -20,6 +20,8 @@ export function extractInProcess(job: ExtractJob): Promise<ExtractResult> {
     timeoutMs: 60_000,
     // The heap limit does not count the buffers PDF streams and zip entries are unpacked into.
     limitMb: 1024,
+    // At 200 ms a PDF that unpacks to 900 MB could take 1.9 GB and be done before I looked.
+    pollMs: 50,
     forceKill: (pid) => {
       try {
         process.kill(pid, 'SIGKILL')

@@ -1,4 +1,4 @@
-import type { ExtractJob, ExtractResult } from './extract'
+import type { ExtractFailure, ExtractJob, ExtractResult } from './extract'
 
 /** The part of Electron's UtilityProcess I use. */
 export interface ImportChild {
@@ -18,6 +18,34 @@ export interface IsolateOptions {
   forceKill(pid: number): void
   /** How long a killed process may take to leave before forceKill. */
   graceMs?: number
+}
+
+// Keyed by every reason there is, so that a new one cannot be forgotten here.
+const REASONS: Record<ExtractFailure, true> = {
+  password: true,
+  damaged: true,
+  oldDoc: true,
+  tooLong: true,
+  tooBig: true,
+  timeout: true,
+  crashed: true
+}
+
+/** A document that has taken over the process answers whatever it likes, so I take only what the job could give. */
+function trusted(message: unknown, job: ExtractJob): ExtractResult {
+  const crashed: ExtractResult = { ok: false, reason: 'crashed' }
+  if (typeof message !== 'object' || message === null) return crashed
+  const { ok, pages, reason } = message as Record<string, unknown>
+  if (ok === false) return typeof reason === 'string' && Object.hasOwn(REASONS, reason) ? { ok, reason: reason as ExtractFailure } : crashed
+  if (ok !== true || !Array.isArray(pages) || pages.length > job.maxChars || (job.kind === 'docx' && pages.length !== 1)) return crashed
+  let chars = 0
+  // Not every(): it skips the holes of a sparse array.
+  for (const page of pages) {
+    if (typeof page !== 'string') return crashed
+    chars += page.length
+    if (chars > job.maxChars) return crashed
+  }
+  return { ok, pages }
 }
 
 const live = new Set<ImportChild>()
@@ -61,7 +89,7 @@ export function extractIsolated(job: ExtractJob, o: IsolateOptions): Promise<Ext
       if (done) child.kill()
       else child.postMessage(job)
     })
-    child.once('message', (m) => finish(m as ExtractResult))
+    child.once('message', (m) => finish(trusted(m, job)))
     child.once('error', () => finish({ ok: false, reason: 'crashed' }))
     child.once('exit', () => {
       live.delete(child)

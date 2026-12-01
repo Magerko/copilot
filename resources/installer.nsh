@@ -16,7 +16,8 @@
   Call un.copilotMoveBack
 !macroend
 !macro copilotDelete NAME
-  Delete "$INSTDIR\${NAME}"
+  Push "${NAME}"
+  Call un.copilotDelete
 !macroend
 !macro copilotRemoveDir NAME
   RMDir "$INSTDIR\${NAME}"
@@ -48,6 +49,23 @@
     Function un.copilotMoveBack
       Exch $R0
       Rename "$PLUGINSDIR\old-install\$R0" "$INSTDIR\$R0"
+      ClearErrors
+      Pop $R0
+    FunctionEnd
+
+    # The uninstaller is the last in the list: while anything else is left it stays, so the removal can be repeated.
+    Function un.copilotDelete
+      Exch $R0
+      ${if} $copilotBusy == ""
+      ${orIf} $R0 != "${UNINSTALL_FILENAME}"
+        Delete "$INSTDIR\$R0"
+        ${if} ${FileExists} "$INSTDIR\$R0"
+        ${andIf} $copilotBusy == ""
+        # Started with _?= I run from this very file and cannot delete it.
+        ${andIf} $EXEPATH != "$INSTDIR\$R0"
+          StrCpy $copilotBusy "$R0"
+        ${endIf}
+      ${endIf}
       ClearErrors
       Pop $R0
     FunctionEnd
@@ -143,9 +161,9 @@
 !macroend
 
 !macro customRemoveFiles
+  StrCpy $copilotBusy ""
   ${if} ${isUpdated}
     # As in electron-builder: all the files move out, or none do and the update stops.
-    StrCpy $copilotBusy ""
     CreateDirectory "$PLUGINSDIR\old-install"
     !insertmacro copilotDirs copilotMakeTemp
     !insertmacro copilotFiles copilotMoveOut
@@ -159,6 +177,20 @@
   # Move out of $INSTDIR so it can be removed
   SetOutPath $TEMP
   !insertmacro copilotFiles copilotDelete
+  ${ifNot} ${isUpdated}
+  ${andIf} $copilotBusy != ""
+    # Stopping here leaves the registry entries in place too; a silent uninstaller exits with 2.
+    ${if} $LANGUAGE == 1049
+      StrCpy $R0 "Не удалось удалить файл $INSTDIR\$copilotBusy: возможно, он занят другой программой. Закройте её и запустите удаление ещё раз."
+    ${elseIf} $LANGUAGE == 1058
+      StrCpy $R0 "Не вдалося видалити файл $INSTDIR\$copilotBusy: можливо, він зайнятий іншою програмою. Закрийте її та запустіть видалення ще раз."
+    ${elseIf} $LANGUAGE == 2052
+      StrCpy $R0 "无法删除文件 $INSTDIR\$copilotBusy，它可能正被其他程序使用。请关闭该程序，然后重新卸载。"
+    ${else}
+      StrCpy $R0 "Could not delete $INSTDIR\$copilotBusy: another program may be using it. Close that program and uninstall again."
+    ${endIf}
+    Abort "$R0"
+  ${endIf}
   !insertmacro copilotDirsDeepFirst copilotRemoveDir
   RMDir "$INSTDIR"
 !macroend

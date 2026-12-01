@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import viteConfig from '../electron.vite.config'
-import { DEBUG_SWITCHES, forbiddenSwitch, ignoreDevServer, LAUNCHER_SWITCHES } from '../src/main/lockdown'
+import { bypassProxyForLoopback, DEBUG_SWITCHES, forbiddenSwitch, ignoreDevServer, LAUNCHER_SWITCHES, requireValidCertificates } from '../src/main/lockdown'
 
 const ROOT = join(__dirname, '..')
 const { checkQa } = createRequire(__filename)('../scripts/before-pack.cjs') as { checkQa(bundle: string, config: object): void }
@@ -31,8 +31,46 @@ describe('switches that let foreign code in', () => {
 
   it('are checked before anything else runs', () => {
     const code = readFileSync(join(ROOT, 'src/main/index.ts'), 'utf8').replaceAll('\r\n', '\n')
-    const body = code.slice(code.search(/^app\.|^if \(/m))
-    expect(body.startsWith('if (forbiddenSwitch(app, __COPILOT_QA__)) process.exit(1)\nignoreDevServer(app, process.env)')).toBe(true)
+    const body = code.slice(code.search(/^(?!import\b)\w[\w.]*\(|^if \(/m)).replace(/^\/\/.*\n/gm, '')
+    expect(body.split('\n').slice(0, 4)).toEqual([
+      'bypassProxyForLoopback(process.env)',
+      'if (forbiddenSwitch(app, __COPILOT_QA__)) process.exit(1)',
+      'ignoreDevServer(app, process.env)',
+      'requireValidCertificates(app, process.env)'
+    ])
+  })
+})
+
+describe('a proxy from the environment', () => {
+  const LOOPBACK = '127.0.0.1,localhost,[::1]'
+  const after = (env: NodeJS.ProcessEnv) => {
+    bypassProxyForLoopback(env)
+    return env
+  }
+
+  it('never gets what goes to this computer', () => {
+    expect(after({ PATH: 'x' })).toEqual({ PATH: 'x', no_proxy: LOOPBACK, NO_PROXY: LOOPBACK })
+    expect(after({ NO_PROXY: '' })).toMatchObject({ no_proxy: LOOPBACK, NO_PROXY: LOOPBACK })
+  })
+
+  it('leaves the exceptions already set as they are', () => {
+    expect(after({ NO_PROXY: 'corp.test' })).toEqual({ no_proxy: `corp.test,${LOOPBACK}`, NO_PROXY: `corp.test,${LOOPBACK}` })
+    expect(after({ no_proxy: 'a.test', NO_PROXY: 'b.test' })).toEqual({ no_proxy: `a.test,${LOOPBACK}`, NO_PROXY: `b.test,${LOOPBACK}` })
+  })
+
+  it('is told once even where the two names are one variable', () => {
+    const real = { NO_PROXY: process.env.NO_PROXY, no_proxy: process.env.no_proxy }
+    delete process.env.no_proxy
+    delete process.env.NO_PROXY
+    try {
+      process.env.NO_PROXY = 'corp.test'
+      bypassProxyForLoopback(process.env)
+      expect([process.env.NO_PROXY, process.env.no_proxy]).toEqual([`corp.test,${LOOPBACK}`, `corp.test,${LOOPBACK}`])
+    } finally {
+      delete process.env.no_proxy
+      delete process.env.NO_PROXY
+      for (const [k, v] of Object.entries(real)) if (v !== undefined) process.env[k] = v
+    }
   })
 })
 
@@ -66,6 +104,16 @@ describe('a QA build', () => {
     for (const f of ['ci.yml', 'release.yml', 'release-mac.yml']) {
       expect(readFileSync(join(ROOT, '.github/workflows', f), 'utf8')).not.toMatch(/dist:qa|mode qa|qa-builder|release-qa/)
     }
+  })
+})
+
+describe('certificates', () => {
+  it('cannot be waved through by the environment in the released app only', () => {
+    const env: NodeJS.ProcessEnv = { NODE_TLS_REJECT_UNAUTHORIZED: '0', PATH: 'x' }
+    requireValidCertificates(host('E:\\src\\copilot'), env)
+    expect(env.NODE_TLS_REJECT_UNAUTHORIZED).toBe('0')
+    requireValidCertificates(host(ASAR), env)
+    expect(env).toEqual({ PATH: 'x' })
   })
 })
 
