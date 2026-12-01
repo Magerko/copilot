@@ -9,7 +9,8 @@ export const SHORTCUT_LABEL: Record<ShortcutAction, string> = {
   scrollUp: tk('Прокрутить подсказки вверх'),
   scrollDown: tk('Прокрутить подсказки вниз'),
   expand: tk('Развернуть / подробный ответ'),
-  panic: tk('Аварийная остановка всего')
+  panic: tk('Аварийная остановка всего'),
+  toggleDock: tk('Скрыть / показать значок в Доке')
 }
 
 // Version 0.2.0 recorded e.key, so a Russian or Ukrainian layout saved «Control+Alt+Р». Electron cannot register that;

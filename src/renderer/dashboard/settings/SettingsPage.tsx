@@ -152,6 +152,16 @@ function OverlayTab({ ctx, snap }: { ctx: Ctx; snap: AppSnapshot }) {
       </Section>
 
       <Section title={t('Окно и трей')}>
+        {isMac && (
+          <Toggle
+            on={ctx.settings.window.hideDock}
+            onChange={(v) => void ctx.patch({ window: { hideDock: v } })}
+            label={t('Не показывать значок в Доке')}
+            hint={t(
+              'Copilot пропадает из Дока и из ⌘Tab, но продолжает работать. Главное окно открывается через значок в строке меню. Когда значок возвращается, macOS ненадолго делает Copilot активным.'
+            )}
+          />
+        )}
         <Toggle
           on={ctx.settings.window.minimizeToTray}
           onChange={(v) => void ctx.patch({ window: { minimizeToTray: v } })}
@@ -193,7 +203,7 @@ function ShortcutsTab({ ctx }: { ctx: Ctx }) {
       {recError && <div className="banner warn small">{recError}</div>}
       {conflicts && <div className={`banner small ${conflicts.ok ? 'ok' : 'warn'}`}>{conflicts.detail}</div>}
       <div className="col" style={{ gap: 6 }}>
-        {(Object.keys(SHORTCUT_LABEL) as ShortcutAction[]).map((a) => (
+        {(Object.keys(SHORTCUT_LABEL) as ShortcutAction[]).filter((a) => isMac || a !== 'toggleDock').map((a) => (
           <div key={a} className="row">
             <span className="grow">{t(SHORTCUT_LABEL[a])}</span>
             {rec === a ? (
