@@ -39,3 +39,8 @@ export function bypassProxyForLoopback(env: NodeJS.ProcessEnv): void {
 export function ignoreDevServer(host: LockdownHost, env: NodeJS.ProcessEnv): void {
   if (released(host)) delete env.ELECTRON_RENDERER_URL
 }
+
+/** With this variable Node accepts any certificate, and the keys are sent to whoever answers. It is read at every connection. */
+export function requireValidCertificates(host: LockdownHost, env: NodeJS.ProcessEnv): void {
+  if (released(host)) delete env.NODE_TLS_REJECT_UNAUTHORIZED
+}

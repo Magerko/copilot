@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import viteConfig from '../electron.vite.config'
-import { bypassProxyForLoopback, DEBUG_SWITCHES, forbiddenSwitch, ignoreDevServer, LAUNCHER_SWITCHES } from '../src/main/lockdown'
+import { bypassProxyForLoopback, DEBUG_SWITCHES, forbiddenSwitch, ignoreDevServer, LAUNCHER_SWITCHES, requireValidCertificates } from '../src/main/lockdown'
 
 const ROOT = join(__dirname, '..')
 const { checkQa } = createRequire(__filename)('../scripts/before-pack.cjs') as { checkQa(bundle: string, config: object): void }
@@ -32,10 +32,11 @@ describe('switches that let foreign code in', () => {
   it('are checked before anything else runs', () => {
     const code = readFileSync(join(ROOT, 'src/main/index.ts'), 'utf8').replaceAll('\r\n', '\n')
     const body = code.slice(code.search(/^(?!import\b)\w[\w.]*\(|^if \(/m)).replace(/^\/\/.*\n/gm, '')
-    expect(body.split('\n').slice(0, 3)).toEqual([
+    expect(body.split('\n').slice(0, 4)).toEqual([
       'bypassProxyForLoopback(process.env)',
       'if (forbiddenSwitch(app, __COPILOT_QA__)) process.exit(1)',
-      'ignoreDevServer(app, process.env)'
+      'ignoreDevServer(app, process.env)',
+      'requireValidCertificates(app, process.env)'
     ])
   })
 })
@@ -103,6 +104,16 @@ describe('a QA build', () => {
     for (const f of ['ci.yml', 'release.yml', 'release-mac.yml']) {
       expect(readFileSync(join(ROOT, '.github/workflows', f), 'utf8')).not.toMatch(/dist:qa|mode qa|qa-builder|release-qa/)
     }
+  })
+})
+
+describe('certificates', () => {
+  it('cannot be waved through by the environment in the released app only', () => {
+    const env: NodeJS.ProcessEnv = { NODE_TLS_REJECT_UNAUTHORIZED: '0', PATH: 'x' }
+    requireValidCertificates(host('E:\\src\\copilot'), env)
+    expect(env.NODE_TLS_REJECT_UNAUTHORIZED).toBe('0')
+    requireValidCertificates(host(ASAR), env)
+    expect(env).toEqual({ PATH: 'x' })
   })
 })
 
