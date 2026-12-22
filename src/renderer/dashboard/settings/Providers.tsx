@@ -1,6 +1,6 @@
 import { t, tk } from '@shared/i18n'
 import { useEffect, useState } from 'react'
-import type { ModelInfo, ModelRole, ProviderConfig, ProviderPreset } from '@shared/types'
+import type { ModelInfo, ModelRole, ProviderConfig, ProviderPreset, ThinkingMode } from '@shared/types'
 import { api, isMac, type PresetInfo, type ProviderTestReport } from '../../lib/api'
 import { useAsync } from '../../lib/hooks'
 import type { Ctx } from '../App'
@@ -209,7 +209,9 @@ export function RoleRow({ ctx, role, providers }: { ctx: Ctx; role: ModelRole; p
   const cur = ctx.settings.roles[role]
   const [test, setTest] = useState<ProviderTestReport | null>(null)
   const [busy, setBusy] = useState(false)
-  const set = (providerId: string, model: string) => void ctx.patch({ roles: { [role]: providerId ? { providerId, model } : null } })
+  const set = (providerId: string, model: string) =>
+    void ctx.patch({ roles: { [role]: providerId ? { providerId, model, ...(cur?.thinking && { thinking: cur.thinking }) } : null } })
+  const setThinking = (thinking: ThinkingMode) => cur && void ctx.patch({ roles: { [role]: { ...cur, thinking } } })
   return (
     <div className="role-row col" style={{ gap: 6 }}>
       <div className="row">
@@ -247,6 +249,16 @@ export function RoleRow({ ctx, role, providers }: { ctx: Ctx; role: ModelRole; p
           </div>
         )}
       </div>
+      {cur?.model && (
+        <div className="row" title={t('«Выключены» — модель отвечает сразу, без скрытых рассуждений. Так короткий лимит ответа не уходит на размышления. Если модель не умеет отключать размышления, запрос повторится без этой настройки.')}>
+          <span className="muted">{t('Размышления:')}</span>
+          <select className="input" style={{ width: 240 }} value={cur.thinking ?? 'auto'} onChange={(e) => setThinking(e.target.value as ThinkingMode)}>
+            <option value="auto">{t('как у модели по умолчанию')}</option>
+            <option value="off">{t('выключены (быстрее)')}</option>
+            <option value="low">{t('минимальные')}</option>
+          </select>
+        </div>
+      )}
       <TestResult r={test} />
     </div>
   )

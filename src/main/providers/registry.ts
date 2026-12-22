@@ -92,7 +92,7 @@ export class ProviderRegistry {
     const cfg = this.get(t.providerId)
     const adapter = cfg && this.adapter(cfg.id)
     if (!cfg || !adapter) return null
-    return { cfg, model: t.model, adapter, isLocal: isLocalTarget(cfg.baseUrl, t.model) }
+    return { cfg, model: t.model, adapter, isLocal: isLocalTarget(cfg.baseUrl, t.model), thinking: t.thinking }
   }
 
   /** I use only providers the user explicitly marked as allowed fallbacks (FR-P05). */
@@ -103,7 +103,7 @@ export class ProviderRegistry {
       const cfg = this.get(t.providerId)
       if (cfg?.allowFallback) {
         const adapter = this.adapter(cfg.id)
-        if (adapter) return { cfg, model: t.model, adapter, isLocal: isLocalTarget(cfg.baseUrl, t.model) }
+        if (adapter) return { cfg, model: t.model, adapter, isLocal: isLocalTarget(cfg.baseUrl, t.model), thinking: t.thinking }
       }
     }
     return null

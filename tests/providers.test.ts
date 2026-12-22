@@ -7,7 +7,7 @@ import { fromHttp, ProviderError } from '../src/main/providers/errors'
 import { registerSecret } from '../src/main/storage/redact'
 import type { ChatRequest, ProviderConfig, ProviderProtocol } from '../src/shared/types'
 
-type Mode = 'ok' | 'status' | 'hang' | 'flaky' | 'reject-temp'
+type Mode = 'ok' | 'status' | 'hang' | 'flaky' | 'reject-temp' | 'reject-effort'
 let mode: Mode = 'ok'
 let statusCode = 500
 let hits = 0
@@ -96,6 +96,11 @@ beforeAll(async () => {
       if (mode === 'reject-temp' && 'temperature' in lastBody) {
         res.writeHead(400, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ error: { message: "Unsupported parameter: 'temperature'" } }))
+        return
+      }
+      if (mode === 'reject-effort' && 'reasoning_effort' in lastBody && String(lastBody.model).includes('sonnet')) {
+        res.writeHead(400, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: { type: 'invalid_request_error', message: "thinking.type: Input should be 'adaptive'" } }))
         return
       }
       reply(proto, res)
@@ -229,6 +234,53 @@ describe('openai specifics', () => {
     await runStream(adapter('openai', 'openai'), req, new AbortController().signal, { onText: () => {} }, { timeoutMs: 1500 })
     expect(lastBody.max_completion_tokens).toBe(100)
     expect(lastHeaders.authorization).toBe('Bearer sk-test-key-1234567890')
+  })
+
+  it('sends no reasoning_effort unless the role asks for it', async () => {
+    mode = 'ok'
+    await runStream(adapter('openai'), req, new AbortController().signal, { onText: () => {} }, { timeoutMs: 1500 })
+    expect('reasoning_effort' in lastBody).toBe(false)
+    await runStream(adapter('openai'), { ...req, thinking: 'auto' }, new AbortController().signal, { onText: () => {} }, { timeoutMs: 1500 })
+    expect('reasoning_effort' in lastBody).toBe(false)
+  })
+
+  it('maps thinking off and low to reasoning_effort', async () => {
+    mode = 'ok'
+    const r = await runStream(adapter('openai'), { ...req, model: 'haiku', thinking: 'off' }, new AbortController().signal, { onText: () => {} }, { timeoutMs: 1500 })
+    expect(r.text).toBe('Idempotency.')
+    expect(lastBody.reasoning_effort).toBe('none')
+    await runStream(adapter('openai'), { ...req, model: 'haiku', thinking: 'low' }, new AbortController().signal, { onText: () => {} }, { timeoutMs: 1500 })
+    expect(lastBody.reasoning_effort).toBe('low')
+  })
+
+  it('retries without reasoning_effort when a model rejects it and remembers that per model', async () => {
+    mode = 'reject-effort'
+    const a = adapter('openai')
+    const before = hits
+    const r = await runStream(a, { ...req, model: 'sonnet', thinking: 'off' }, new AbortController().signal, { onText: () => {} }, { timeoutMs: 1500 })
+    expect(r.text).toBe('Idempotency.')
+    expect(hits - before).toBe(2)
+    expect('reasoning_effort' in lastBody).toBe(false)
+    expect(lastBody.temperature).toBe(0.3)
+    const mid = hits
+    await runStream(a, { ...req, model: 'sonnet', thinking: 'off' }, new AbortController().signal, { onText: () => {} }, { timeoutMs: 1500 })
+    expect(hits - mid).toBe(1)
+    await runStream(a, { ...req, model: 'haiku', thinking: 'off' }, new AbortController().signal, { onText: () => {} }, { timeoutMs: 1500 })
+    expect(lastBody.reasoning_effort).toBe('none')
+  })
+})
+
+describe('anthropic thinking', () => {
+  it('disables thinking on Haiku and uses low effort elsewhere', async () => {
+    mode = 'ok'
+    await runStream(adapter('anthropic'), { ...req, model: 'claude-haiku-5-5', maxTokens: 220, thinking: 'off' }, new AbortController().signal, { onText: () => {} }, { timeoutMs: 1500 })
+    expect(lastBody.thinking).toEqual({ type: 'disabled' })
+    expect('output_config' in lastBody).toBe(false)
+    await runStream(adapter('anthropic'), { ...req, model: 'claude-sonnet-5-6', maxTokens: 1100, thinking: 'off' }, new AbortController().signal, { onText: () => {} }, { timeoutMs: 1500 })
+    expect('thinking' in lastBody).toBe(false)
+    expect(lastBody.output_config).toEqual({ effort: 'low' })
+    await runStream(adapter('anthropic'), { ...req, model: 'claude-sonnet-5-6', maxTokens: 1100 }, new AbortController().signal, { onText: () => {} }, { timeoutMs: 1500 })
+    expect(lastBody.output_config).toEqual({ effort: 'medium' })
   })
 })
 
