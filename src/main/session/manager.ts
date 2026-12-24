@@ -14,6 +14,7 @@ import type {
   Settings,
   Source,
   StatusMsg,
+  ThinkingMode,
   TranscriptSegment
 } from '@shared/types'
 import type { BudgetManager } from '../budget/budget'
@@ -32,6 +33,7 @@ export interface ResolvedTarget {
   model: string
   adapter: ProviderAdapter
   isLocal: boolean
+  thinking?: ThinkingMode
 }
 
 export interface SessionDeps {
@@ -698,7 +700,7 @@ export class SessionManager {
       try {
         const res = await runStream(
           target.adapter,
-          { model: target.model, messages: prompt.messages, maxTokens: prompt.maxTokens, temperature: prompt.temperature },
+          { model: target.model, messages: prompt.messages, maxTokens: prompt.maxTokens, temperature: prompt.temperature, thinking: target.thinking },
           ctrl.signal,
           {
             onFirstToken: (ms) => {

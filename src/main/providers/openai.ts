@@ -10,6 +10,8 @@ const OPTIONAL_PARAMS = ['temperature', 'stream_options', 'max_completion_tokens
 /** OpenAI Chat Completions and every OpenAI-compatible server (AnyModel, Ollama /v1, LM Studio, vLLM, LiteLLM). */
 export class OpenAiAdapter implements ProviderAdapter {
   private dropped = new Set<string>()
+  /** Models that rejected reasoning_effort, so I stop sending it to them (other models on the same server may accept it). */
+  private noEffort = new Set<string>()
 
   constructor(private deps: AdapterDeps) {}
 
@@ -76,17 +78,30 @@ export class OpenAiAdapter implements ProviderAdapter {
 
   /** Some models/servers reject optional fields (temperature on reasoning models, stream_options on old servers), so I drop and retry once per field. */
   private async post(req: ChatRequest, signal: AbortSignal): Promise<Response> {
-    for (let attempt = 0; attempt <= OPTIONAL_PARAMS.length; attempt++) {
+    let skipEffort = false
+    for (let attempt = 0; attempt <= OPTIONAL_PARAMS.length + 1; attempt++) {
       const body = this.body(req)
+      if (skipEffort) delete body.reasoning_effort
       const res = await this.deps.fetch(joinUrl(this.deps.cfg.baseUrl, 'chat/completions'), {
         method: 'POST',
         headers: this.headers(),
         body: JSON.stringify(body),
         signal
       })
-      if (res.ok && res.body) return res
+      if (res.ok && res.body) {
+        // Only a retry that worked shows the setting was the problem: a 400 about something else must not turn it off for good.
+        if (skipEffort) this.noEffort.add(req.model)
+        return res
+      }
       const err = fromHttp(res.status, await res.text(), res.headers)
       const culprit = OPTIONAL_PARAMS.find((p) => p in body && rejectsParam(err.appError, p))
+      // Servers word this rejection differently (e.g. "thinking.type: Input should be 'adaptive'"), so a 400 retries without it
+      // unless it clearly blames another field. "max_tokens must be greater than thinking.budget_tokens" is about thinking too.
+      const blamesThinking = /think|reason|effort/i.test(err.appError.detail ?? '')
+      if ('reasoning_effort' in body && err.appError.code === 'bad_request' && (blamesThinking || !culprit)) {
+        skipEffort = true
+        continue
+      }
       if (!culprit) throw err
       this.dropped.add(culprit)
     }
@@ -104,9 +119,17 @@ export class OpenAiAdapter implements ProviderAdapter {
     b[isOpenAi ? 'max_completion_tokens' : 'max_tokens'] = req.maxTokens
     if (!isOpenAi) b.temperature = req.temperature
     if (isOpenAi || this.deps.cfg.preset === 'anymodel') b.stream_options = { include_usage: true }
+    const effort = reasoningEffort(req.thinking)
+    if (effort && !this.noEffort.has(req.model)) b.reasoning_effort = effort
     for (const p of this.dropped) delete b[p]
     return b
   }
+}
+
+function reasoningEffort(mode: ChatRequest['thinking']): string | null {
+  if (mode === 'off') return 'none'
+  if (mode === 'low') return 'low'
+  return null
 }
 
 function toOpenAiMessage(m: ChatMessage): unknown {

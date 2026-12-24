@@ -8,6 +8,8 @@ import { appError, fromHttp, ProviderError } from './errors'
 const FALLBACK_MODELS = /^claude-(fable-5-1|opus-5-5|opus-5|sonnet-5-5)$/
 // Effort is rejected by Haiku 4.5 / Sonnet 4.5 and older; those simply run without it.
 const NO_EFFORT = /claude-(3|haiku-4-5|sonnet-4-5|opus-4-1|opus-4-0|sonnet-4-0)/
+// Haiku can run with thinking switched off entirely; newer Sonnet/Opus only accept adaptive thinking, so they get low effort instead.
+const CAN_DISABLE_THINKING = /claude-(3|haiku)/
 
 export class AnthropicAdapter implements ProviderAdapter {
   private client: Anthropic
@@ -55,7 +57,11 @@ export class AnthropicAdapter implements ProviderAdapter {
       }))
     const params: Record<string, unknown> = { model: req.model, max_tokens: req.maxTokens, system, messages }
     // Quick answers are latency-critical, so I keep thinking short with low effort on models where it can't be disabled.
-    if (!NO_EFFORT.test(req.model)) params.output_config = { effort: req.maxTokens <= 400 ? 'low' : 'medium' }
+    if (req.thinking === 'off' && CAN_DISABLE_THINKING.test(req.model)) params.thinking = { type: 'disabled' }
+    else if (!NO_EFFORT.test(req.model)) {
+      const effort = req.thinking === 'off' || req.thinking === 'low' || req.maxTokens <= 400 ? 'low' : 'medium'
+      params.output_config = { effort }
+    }
     if (FALLBACK_MODELS.test(req.model)) {
       params.betas = ['server-side-fallback-2026-07-01']
       params.fallbacks = 'default'

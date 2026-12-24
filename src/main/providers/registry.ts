@@ -1,5 +1,5 @@
 import { t } from '@shared/i18n'
-import type { ModelInfo, ModelRole, ProviderConfig, Settings } from '@shared/types'
+import type { ModelInfo, ModelRole, ProviderConfig, Settings, ThinkingMode } from '@shared/types'
 import { isLoopbackUrl, type NetGuard } from '../net/guard'
 import type { SecretStore } from '../storage/secrets'
 import type { SettingsStore } from '../storage/settings'
@@ -92,7 +92,7 @@ export class ProviderRegistry {
     const cfg = this.get(t.providerId)
     const adapter = cfg && this.adapter(cfg.id)
     if (!cfg || !adapter) return null
-    return { cfg, model: t.model, adapter, isLocal: isLocalTarget(cfg.baseUrl, t.model) }
+    return { cfg, model: t.model, adapter, isLocal: isLocalTarget(cfg.baseUrl, t.model), thinking: t.thinking }
   }
 
   /** I use only providers the user explicitly marked as allowed fallbacks (FR-P05). */
@@ -103,13 +103,13 @@ export class ProviderRegistry {
       const cfg = this.get(t.providerId)
       if (cfg?.allowFallback) {
         const adapter = this.adapter(cfg.id)
-        if (adapter) return { cfg, model: t.model, adapter, isLocal: isLocalTarget(cfg.baseUrl, t.model) }
+        if (adapter) return { cfg, model: t.model, adapter, isLocal: isLocalTarget(cfg.baseUrl, t.model), thinking: t.thinking }
       }
     }
     return null
   }
 
-  async test(id: string, model: string | null): Promise<ProviderTestReport> {
+  async test(id: string, model: string | null, thinking?: ThinkingMode): Promise<ProviderTestReport> {
     const a = this.adapter(id)
     const cfg = this.get(id)
     if (!a || !cfg) return { models: { ok: false, error: { code: 'not_found', message: t('Провайдер не найден') } }, text: null, vision: null }
@@ -129,7 +129,7 @@ export class ProviderRegistry {
     try {
       const r = await runStream(
         a,
-        { model, messages: [{ role: 'user', content: 'Reply with exactly: OK' }], maxTokens: 64, temperature: 0 },
+        { model, messages: [{ role: 'user', content: 'Reply with exactly: OK' }], maxTokens: 64, temperature: 0, thinking },
         AbortSignal.timeout(budget),
         { onText: () => {} },
         { timeoutMs: Math.max(cfg.timeoutMs, 20_000), retries: 1 }
@@ -151,7 +151,8 @@ export class ProviderRegistry {
           model,
           messages: [{ role: 'user', content: 'What is the main color of this image? One word.', images: [{ mime: 'image/png', base64: RED_PNG }] }],
           maxTokens: 64,
-          temperature: 0
+          temperature: 0,
+          thinking
         },
         AbortSignal.timeout(budget),
         { onText: () => {} },

@@ -129,9 +129,12 @@ export interface ProviderConfig {
 }
 
 export type ModelRole = 'quick_answer' | 'deep_answer' | 'vision' | 'classification' | 'post_session_summary'
+/** auto keeps the provider default, off asks the model not to think, low asks for minimal thinking. */
+export type ThinkingMode = 'auto' | 'off' | 'low'
 export interface RoleTarget {
   providerId: string
   model: string
+  thinking?: ThinkingMode
 }
 export type RoleMap = Partial<Record<ModelRole, RoleTarget | null>>
 
@@ -155,6 +158,7 @@ export interface ChatRequest {
   messages: ChatMessage[]
   maxTokens: number
   temperature: number
+  thinking?: ThinkingMode
 }
 export type StreamChunk = { type: 'text'; text: string } | { type: 'usage'; inputTokens: number; outputTokens: number }
 
