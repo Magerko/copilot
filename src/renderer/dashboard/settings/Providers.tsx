@@ -224,7 +224,7 @@ export function RoleRow({ ctx, role, providers }: { ctx: Ctx; role: ModelRole; p
               setBusy(true)
               setTest(null)
               try {
-                setTest(await api.providers.test(cur.providerId, cur.model))
+                setTest(await api.providers.test(cur.providerId, cur.model, cur.thinking))
               } finally {
                 setBusy(false)
               }

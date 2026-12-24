@@ -33,7 +33,8 @@ import type {
   Settings,
   ShortcutAction,
   ShortcutResult,
-  Source
+  Source,
+  ThinkingMode
 } from '@shared/types'
 import { AsrAssets, type AsrBackend } from './asr/assets'
 import { fallbackNotifier } from './audioNotice'
@@ -686,8 +687,8 @@ function registerIpc(): void {
     broadcast('km:settings', s())
   })
   handle('km:providers:models', (id: string, refresh?: boolean) => registry.models(id, refresh))
-  handle('km:providers:test', async (id: string, model: string | null) => {
-    const r = await registry.test(id, model)
+  handle('km:providers:test', async (id: string, model: string | null, thinking?: ThinkingMode) => {
+    const r = await registry.test(id, model, thinking)
     updateLlmStatus()
     return r
   })

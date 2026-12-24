@@ -268,6 +268,24 @@ describe('openai specifics', () => {
     await runStream(a, { ...req, model: 'haiku', thinking: 'off' }, new AbortController().signal, { onText: () => {} }, { timeoutMs: 1500 })
     expect(lastBody.reasoning_effort).toBe('none')
   })
+
+  it('keeps reasoning_effort after a 400 about something else', async () => {
+    const a = adapter('openai')
+    const ask = () => runStream(a, { ...req, thinking: 'off' }, new AbortController().signal, { onText: () => {} }, { timeoutMs: 1500 })
+    mode = 'status'
+    statusCode = 400
+    await expect(ask()).rejects.toThrow()
+    mode = 'ok'
+    await ask()
+    expect(lastBody.reasoning_effort).toBe('none')
+  })
+
+  it('drops only the field the server names', async () => {
+    mode = 'reject-temp'
+    await runStream(adapter('openai'), { ...req, thinking: 'off' }, new AbortController().signal, { onText: () => {} }, { timeoutMs: 1500 })
+    expect('temperature' in lastBody).toBe(false)
+    expect(lastBody.reasoning_effort).toBe('none')
+  })
 })
 
 describe('anthropic thinking', () => {

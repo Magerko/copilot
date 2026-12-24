@@ -23,7 +23,8 @@ import type {
   ShortcutResult,
   PlaybackDevice,
   SystemAudioMessage,
-  SystemAudioStart
+  SystemAudioStart,
+  ThinkingMode
 } from '@shared/types'
 
 interface Bridge {
@@ -98,7 +99,7 @@ export const api = {
     upsert: (cfg: ProviderConfig, apiKey?: string | null) => call<{ provider: ProviderConfig; warning: string | null }>('km:providers:upsert', cfg, apiKey),
     remove: (id: string) => call<void>('km:providers:remove', id),
     models: (id: string, refresh = false) => call<ModelInfo[]>('km:providers:models', id, refresh),
-    test: (id: string, model: string | null) => call<ProviderTestReport>('km:providers:test', id, model)
+    test: (id: string, model: string | null, thinking?: ThinkingMode) => call<ProviderTestReport>('km:providers:test', id, model, thinking)
   },
   session: {
     start: (mode: 'practice' | 'live' | 'meeting') => call<string>('km:session:start', mode),

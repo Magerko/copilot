@@ -1,4 +1,4 @@
-import type { ChatRequest, ModelInfo, StreamChunk } from '@shared/types'
+import type { ChatRequest, ModelInfo, StreamChunk, ThinkingMode } from '@shared/types'
 import { joinUrl, type AdapterDeps, type ProviderAdapter } from './adapter'
 import { fromHttp } from './errors'
 import { readSse } from './sse'
@@ -9,10 +9,10 @@ const THOUGHTS_RESERVE = 2048
 
 type Thinking = { thinkingLevel: 'minimal' | 'low' } | { thinkingBudget: number }
 
-/** How little a model can be asked to think, least first; null when its name says it does not think at all. */
-export function thinkingOptions(model: string, maxTokens: number): Thinking[] | null {
+/** How little a model can be asked to think, least first; null when its name says it does not think at all. "off" asks a long answer for as little as a short one. */
+export function thinkingOptions(model: string, maxTokens: number, mode?: ThinkingMode): Thinking[] | null {
   const [, major, minor] = /gemini-(\d+)(?:\.(\d+))?/i.exec(model) ?? []
-  const quick = maxTokens <= 400
+  const quick = maxTokens <= 400 || mode === 'off'
   if (major === '2' && minor === '5') return [{ thinkingBudget: !quick ? 1024 : /flash/i.test(model) ? 0 : 128 }]
   if (major ? Number(major) < 3 : !/^gemini-.*-latest$/i.test(model)) return null
   const minimal = /flash/i.test(model) && (quick || /lite/i.test(model))
@@ -52,7 +52,7 @@ export class GeminiAdapter implements ProviderAdapter {
         role: m.role === 'assistant' ? 'model' : 'user',
         parts: [...(m.images ?? []).map((img) => ({ inline_data: { mime_type: img.mime, data: img.base64 } })), { text: m.content }]
       }))
-    const options = thinkingOptions(req.model, req.maxTokens)
+    const options = thinkingOptions(req.model, req.maxTokens, req.thinking)
     const reserve = options || this.thinks.has(req.model) ? THOUGHTS_RESERVE : 0
     const url = joinUrl(this.deps.cfg.baseUrl, `models/${encodeURIComponent(req.model)}:streamGenerateContent?alt=sse`)
     const send = (thinking: Thinking | undefined) => {

@@ -78,22 +78,30 @@ export class OpenAiAdapter implements ProviderAdapter {
 
   /** Some models/servers reject optional fields (temperature on reasoning models, stream_options on old servers), so I drop and retry once per field. */
   private async post(req: ChatRequest, signal: AbortSignal): Promise<Response> {
+    let skipEffort = false
     for (let attempt = 0; attempt <= OPTIONAL_PARAMS.length + 1; attempt++) {
       const body = this.body(req)
+      if (skipEffort) delete body.reasoning_effort
       const res = await this.deps.fetch(joinUrl(this.deps.cfg.baseUrl, 'chat/completions'), {
         method: 'POST',
         headers: this.headers(),
         body: JSON.stringify(body),
         signal
       })
-      if (res.ok && res.body) return res
+      if (res.ok && res.body) {
+        // Only a retry that worked shows the setting was the problem: a 400 about something else must not turn it off for good.
+        if (skipEffort) this.noEffort.add(req.model)
+        return res
+      }
       const err = fromHttp(res.status, await res.text(), res.headers)
-      // Servers word this rejection differently (e.g. "thinking.type: Input should be 'adaptive'"), so any 400 retries without it.
-      if ('reasoning_effort' in body && err.appError.code === 'bad_request') {
-        this.noEffort.add(req.model)
+      const culprit = OPTIONAL_PARAMS.find((p) => p in body && rejectsParam(err.appError, p))
+      // Servers word this rejection differently (e.g. "thinking.type: Input should be 'adaptive'"), so a 400 retries without it
+      // unless it clearly blames another field. "max_tokens must be greater than thinking.budget_tokens" is about thinking too.
+      const blamesThinking = /think|reason|effort/i.test(err.appError.detail ?? '')
+      if ('reasoning_effort' in body && err.appError.code === 'bad_request' && (blamesThinking || !culprit)) {
+        skipEffort = true
         continue
       }
-      const culprit = OPTIONAL_PARAMS.find((p) => p in body && rejectsParam(err.appError, p))
       if (!culprit) throw err
       this.dropped.add(culprit)
     }

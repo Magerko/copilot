@@ -112,6 +112,13 @@ describe('how much a Gemini model is asked to think', () => {
     expect(thinkingOptions('gemini-2.5-flash', 1800)).toEqual([{ thinkingBudget: 1024 }])
   })
 
+  it('as little as it can for a long answer too when the role turns thinking off', () => {
+    expect(thinkingOptions('gemini-3-flash-preview', 1100, 'off')).toEqual([{ thinkingLevel: 'minimal' }, { thinkingLevel: 'low' }])
+    expect(thinkingOptions('gemini-3.1-pro-preview', 1100, 'off')).toEqual([{ thinkingLevel: 'low' }])
+    expect(thinkingOptions('gemini-2.5-flash', 1800, 'off')).toEqual([{ thinkingBudget: 0 }])
+    expect(thinkingOptions('gemini-2.5-flash', 1800, 'low')).toEqual([{ thinkingBudget: 1024 }])
+  })
+
   it('steps on to what the model takes and starts there the next time', async () => {
     const { ask, configs } = server(100, 30, (c) => (c.thinkingConfig?.thinkingLevel === 'minimal' ? 'Thinking level MINIMAL is not supported' : null))
     expect((await ask('gemini-3.8-flash')).text).not.toBe('')
