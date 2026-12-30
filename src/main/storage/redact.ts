@@ -2,6 +2,7 @@ const known = new Set<string>()
 
 const PATTERNS: RegExp[] = [
   /sk-(ant-|proj-)?[A-Za-z0-9_-]{16,}/g,
+  /gsk_[A-Za-z0-9_-]{20,}/g,
   /AIza[0-9A-Za-z_-]{30,}/g,
   /(Bearer|x-api-key[:=]|x-goog-api-key[:=])\s*[A-Za-z0-9._-]{12,}/gi,
   /([?&](key|api_key|token)=)[^&\s]+/gi

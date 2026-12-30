@@ -152,7 +152,9 @@ export const api = {
   },
   asr: {
     status: () => call<AsrStatus>('km:asr:status'),
-    install: (backend: 'cpu' | 'cuda', model: string, force = false) => call<AsrInstallResult>('km:asr:install', backend, model, force)
+    install: (backend: 'cpu' | 'cuda', model: string, force = false) => call<AsrInstallResult>('km:asr:install', backend, model, force),
+    setCloudKey: (apiKey: string | null) => call<{ hasKey: boolean }>('km:asr:setCloudKey', apiKey),
+    testCloud: () => call<{ ok: true; latencyMs: number } | { ok: false; error: string }>('km:asr:testCloud')
   },
   installOcr: () => call<void>('km:ocr:install'),
   hasNvidia: () => call<boolean>('km:gpu'),

@@ -16,6 +16,7 @@ export interface SystemAudioMessage {
 export type Lang = 'ru' | 'uk' | 'en'
 // The interface language; speech recognition and answers stay limited to Lang.
 export type UiLang = Lang | 'zh'
+export type AsrMode = 'local' | 'cloud'
 
 export interface TranscriptSegment {
   sessionId: string
@@ -219,7 +220,16 @@ export interface Settings {
   answerLang: 'auto' | Lang
   offline: boolean
   autoAnswer: boolean
-  asr: { backend: 'cpu' | 'cuda'; model: string; language: 'auto' | Lang; vocabulary: string[]; threads: number }
+  asr: {
+    mode: AsrMode
+    backend: 'cpu' | 'cuda'
+    model: string
+    language: 'auto' | Lang
+    vocabulary: string[]
+    threads: number
+    cloudUrl: string
+    cloudModel: string
+  }
   audio: { micDeviceId: string | null; systemDeviceId: string | null; captureMic: boolean; captureSystem: boolean; endOfSpeech: EndOfSpeech }
   contextWindowMin: number
   overlay: OverlaySettings
@@ -342,6 +352,8 @@ export interface AsrStatus {
   lastLatencyMs: number | null
   download: { name: string; received: number; total: number } | null
   error: string | null
+  mode?: AsrMode
+  cloudHasKey?: boolean
 }
 
 export interface AsrPreflightIssue {

@@ -8,7 +8,16 @@ export const DEFAULT_SETTINGS: Settings = {
   answerLang: 'auto',
   offline: false,
   autoAnswer: false,
-  asr: { backend: 'cpu', model: 'base', language: 'ru', vocabulary: ['PostgreSQL', 'FastAPI', 'Kubernetes', 'Docker', 'React', 'TypeScript'], threads: 6 },
+  asr: {
+    mode: 'local',
+    backend: 'cpu',
+    model: 'base',
+    language: 'ru',
+    vocabulary: ['PostgreSQL', 'FastAPI', 'Kubernetes', 'Docker', 'React', 'TypeScript'],
+    threads: 6,
+    cloudUrl: 'https://api.groq.com/openai/v1',
+    cloudModel: 'whisper-large-v3-turbo'
+  },
   audio: { micDeviceId: null, systemDeviceId: null, captureMic: true, captureSystem: true, endOfSpeech: 'reliable' },
   contextWindowMin: 3,
   overlay: {

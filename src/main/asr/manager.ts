@@ -1,9 +1,21 @@
 import { t } from '@shared/i18n'
-import type { AsrStatus, Lang, Source, TranscriptSegment } from '@shared/types'
+import type { AsrMode, AsrStatus, Lang, Source, TranscriptSegment } from '@shared/types'
 import type { FetchFn } from '../providers/adapter'
+import { appError, isRetryable, ProviderError, toAppError } from '../providers/errors'
 import { AsrAssets, MAC_INSTALL_HINT, MODELS, type AsrBackend } from './assets'
+import { transcribeCloud } from './cloud'
 import type { SileroGate } from './silero'
-import { applyVocabulary, connectionLost, diagnoseWhisperFailure, failure, isHallucination, stripTags, WhisperSidecar, type WhisperResult } from './whisper'
+import {
+  applyVocabulary,
+  connectionLost,
+  diagnoseWhisperFailure,
+  failure,
+  isHallucination,
+  normalizeAsrLang,
+  stripTags,
+  WhisperSidecar,
+  type WhisperResult
+} from './whisper'
 
 // Silero needs at least this much detected speech in a clip; below it the clip is music/noise/silence and never reaches whisper.
 const MIN_SPEECH_S = 0.2
@@ -17,10 +29,8 @@ export function requestTimeoutMs(audioMs: number): number {
   return Math.round(20_000 + 6 * audioMs)
 }
 
-// GPU builds spend 13–27 s on their first request (spike S2).
 const WARMUP_TIMEOUT_MS = 90_000
-
-// A server that has died is known to be gone only once its exit arrives.
+const CLOUD_TIMEOUT_MS = 30_000
 const RETRY_DELAY_MS = 300
 
 /**
@@ -43,31 +53,34 @@ export interface AsrJob {
 }
 
 export interface AsrConfig {
+  mode?: AsrMode
   backend: AsrBackend
   model: string
   language: 'auto' | Lang
   vocabulary: string[]
   threads: number
+  cloudUrl?: string
+  cloudModel?: string
 }
 
 export interface AsrEvents {
   segment(seg: TranscriptSegment): void
   status(s: AsrStatus): void
   log(kind: string, data: unknown): void
-  /** A message for the user in the live view, e.g. that recognition cannot keep up. */
   notice?(text: string): void
 }
 
 const LANGS = new Set(['ru', 'uk', 'en'])
 
-// A server that has run this long without crashing has proven itself, so the crash budget starts over.
 const STABLE_MS = 60_000
 
+export type CloudGateResult = { ok: true; apiKey: string | null } | { ok: false; error: string }
+
 export interface AsrManagerOptions {
-  /** Stop whisper-server after this long without work and with nothing holding it (it keeps ~300 MB). 0 disables. */
   idleStopMs?: number
-  /** True while something (an active session) wants the server kept warm. */
   inUse?: () => boolean
+  cloudGate?: () => CloudGateResult
+  hasCloudKey?: () => boolean
 }
 
 /**
@@ -76,6 +89,8 @@ export interface AsrManagerOptions {
  */
 export class AsrManager {
   private sidecar: WhisperSidecar | null = null
+  private cloudAbort: AbortController | null = null
+  private cloudError: string | null = null
   // One start at a time: the installer, diagnostics and the job queue can all call ensure() at once, and two starts left an orphan server.
   private starting: Promise<boolean> | null = null
   private stableTimer: ReturnType<typeof setTimeout> | undefined
@@ -105,15 +120,38 @@ export class AsrManager {
     this.refreshStatus()
   }
 
+  private get isCloud(): boolean {
+    return this.cfg.mode === 'cloud'
+  }
+
   get status(): AsrStatus {
     return this.st
   }
 
+  setCloudError(error: string | null): void {
+    this.cloudError = error
+    this.refreshStatus()
+  }
+
   setConfig(cfg: AsrConfig): void {
-    const restart = cfg.model !== this.cfg.model || cfg.backend !== this.cfg.backend || cfg.threads !== this.cfg.threads
+    const wasCloud = this.isCloud
+    const nextCloud = cfg.mode === 'cloud'
+    const restart = !nextCloud && !wasCloud && (cfg.model !== this.cfg.model || cfg.backend !== this.cfg.backend || cfg.threads !== this.cfg.threads)
+    const cloudReset = nextCloud !== wasCloud || cfg.cloudUrl !== this.cfg.cloudUrl || cfg.cloudModel !== this.cfg.cloudModel
     this.cfg = cfg
+    if (cloudReset) this.cloudError = null
+    if (nextCloud && !wasCloud) {
+      this.st = { ...this.st, error: null }
+      this.halt()
+      return
+    }
+    if (!nextCloud && wasCloud) {
+      this.st = { ...this.st, error: null }
+      this.refreshStatus()
+      if (this.opts.inUse?.()) void this.ensure()
+      return
+    }
     if (restart && this.sidecar) {
-      // Not a stop(): the phrase being checked for speech goes on to the new server.
       this.halt()
       void this.ensure()
     }
@@ -132,20 +170,49 @@ export class AsrManager {
   }
 
   refreshStatus(): void {
+    if (this.isCloud) {
+      const gate = this.checkCloud()
+      const error = !gate.ok ? gate.error : this.cloudError
+      this.st = {
+        ...this.st,
+        mode: 'cloud',
+        model: this.cfg.cloudModel?.trim() || 'whisper-large-v3-turbo',
+        binary: true,
+        modelPresent: true,
+        running: !error,
+        error,
+        cloudHasKey: this.opts.hasCloudKey?.() ?? false
+      }
+      this.ev.status(this.st)
+      return
+    }
     this.st = {
       ...this.st,
+      mode: 'local',
       model: this.cfg.model,
       binary: !!this.assets.serverPath(this.cfg.backend),
       modelPresent: this.assets.hasModel(this.cfg.model),
-      running: !!this.sidecar?.running
+      running: !!this.sidecar?.running,
+      cloudHasKey: this.opts.hasCloudKey?.() ?? false
     }
     this.ev.status(this.st)
   }
 
-  /** Starts whisper-server if it is not running; concurrent callers share one start. */
+  private checkCloud(): CloudGateResult {
+    if (!this.cfg.cloudUrl?.trim() || !this.cfg.cloudModel?.trim()) {
+      return { ok: false, error: t('Не заданы адрес или модель облачного STT') }
+    }
+    return this.opts.cloudGate ? this.opts.cloudGate() : { ok: true, apiKey: null }
+  }
+
   ensure(): Promise<boolean> {
     if (this.disposed) return Promise.resolve(false)
-    // A start in flight comes first: its process is already "running" while the model still loads and the port is closed.
+    if (this.isCloud) {
+      const gate = this.checkCloud()
+      if (gate.ok) this.cloudError = null
+      this.refreshStatus()
+      return Promise.resolve(gate.ok)
+    }
     if (this.starting) return this.starting
     if (this.sidecar?.running) {
       this.touch()
@@ -256,9 +323,10 @@ export class AsrManager {
   private halt(): void {
     clearTimeout(this.stableTimer)
     clearTimeout(this.idleTimer)
+    this.cloudAbort?.abort()
+    this.cloudAbort = null
     this.sidecar?.stop()
     this.sidecar = null
-    // a start still in flight sees it was superseded and stops its server; the next ensure() starts afresh
     this.starting = null
     this.clearQueue()
     this.refreshStatus()
@@ -397,6 +465,44 @@ export class AsrManager {
     if (!shown) this.ev.notice?.(t('Сбой распознавания, потеряно фраз: {n}. Вопрос можно ввести вручную.', { n: this.lost }))
   }
 
+  private async recognizeCloud(job: AsrJob, lang: AsrConfig['language'], apiKey: string | null, gen: number): Promise<WhisperResult> {
+    const attempt = async () => {
+      const ctl = new AbortController()
+      let timedOut = false
+      const timer = setTimeout(() => {
+        timedOut = true
+        ctl.abort()
+      }, CLOUD_TIMEOUT_MS)
+      this.cloudAbort = ctl
+      try {
+        return await transcribeCloud(
+          this.fetch,
+          job.pcm,
+          lang,
+          { baseUrl: this.cfg.cloudUrl!, model: this.cfg.cloudModel!, apiKey },
+          ctl.signal
+        )
+      } catch (e) {
+        if (timedOut && gen === this.gen) {
+          throw new ProviderError(appError('timeout', t('нет ответа за {timeoutMs} мс', { timeoutMs: CLOUD_TIMEOUT_MS })))
+        }
+        throw e
+      } finally {
+        clearTimeout(timer)
+        if (this.cloudAbort === ctl) this.cloudAbort = null
+      }
+    }
+    try {
+      return await attempt()
+    } catch (e) {
+      if (gen !== this.gen || !isRetryable(toAppError(e))) throw e
+      this.ev.log('asr_retry', failure(e))
+      await new Promise((r) => setTimeout(r, RETRY_DELAY_MS))
+      if (gen !== this.gen) throw e
+      return await attempt()
+    }
+  }
+
   private async pump(): Promise<void> {
     if (this.busy) return
     this.busy = true
@@ -405,11 +511,11 @@ export class AsrManager {
         const job = this.queue.shift()!
         this.current = job
         const gen = this.gen
+        if (this.isCloud && !job.final) continue
         if (!(await this.ensure()) || gen !== this.gen) {
           this.lose(job, gen, this.st.error)
           continue
         }
-        // Silero speech gate: drop music/noise/silence before whisper so it can't hallucinate on them.
         if (this.silero) {
           const speechS = await this.silero.speechSeconds(job.pcm)
           if (gen === this.gen && speechS >= 0 && speechS < MIN_SPEECH_S) {
@@ -421,14 +527,48 @@ export class AsrManager {
           }
         }
         const lang = this.cfg.language
-        // The server may have been stopped or replaced during the speech check above.
+        if (this.isCloud) {
+          if (!job.final) continue
+          const gate = this.checkCloud()
+          if (!gate.ok) {
+            this.refreshStatus()
+            this.lose(job, gen, gate.error)
+            continue
+          }
+          try {
+            const r = await this.recognizeCloud(job, lang, gate.apiKey, gen)
+            if (gen !== this.gen) {
+              if (job.final) this.emit(job, '', null)
+              continue
+            }
+            this.cloudError = null
+            this.st = { ...this.st, lastLatencyMs: r.ms, error: null }
+            this.refreshStatus()
+            this.ev.log('asr_latency', { ms: r.ms, audioMs: Math.round(job.pcm.length / 16), lang, model: this.cfg.cloudModel, backend: 'cloud' })
+            const garbage = isHallucination(r.text) || (r.noSpeech > 0.6 && r.avgLogprob < -1)
+            let text = garbage ? '' : stripTags(r.text)
+            if (text) text = applyVocabulary(text, this.cfg.vocabulary)
+            const detected = normalizeAsrLang(r.lang)
+            this.emit(job, text, detected && LANGS.has(detected) ? detected : null)
+          } catch (e) {
+            if (gen === this.gen) {
+              const err = toAppError(e)
+              this.ev.log('asr_error', failure(e))
+              this.cloudError = err.message
+              this.refreshStatus()
+              this.lose(job, gen, this.st.error)
+            } else {
+              this.lose(job, gen)
+            }
+          }
+          continue
+        }
         const sc = await this.server(gen)
         if (!sc) {
           this.lose(job, gen, this.st.error)
           continue
         }
         try {
-          // No vocabulary in the prompt: whisper.cpp echoes the prompt on noise (phantom "Docker"/"Kubernetes").
           const r = await this.recognize(sc, job, lang, gen)
           if (gen !== this.gen) {
             if (job.final) this.emit(job, '', null)
@@ -442,7 +582,8 @@ export class AsrManager {
           const garbage = isHallucination(r.text) || (r.noSpeech > 0.6 && r.avgLogprob < -1)
           let text = garbage ? '' : stripTags(r.text)
           if (text) text = applyVocabulary(text, this.cfg.vocabulary)
-          this.emit(job, text, r.lang && LANGS.has(r.lang) ? r.lang : null)
+          const detected = normalizeAsrLang(r.lang)
+          this.emit(job, text, detected && LANGS.has(detected) ? detected : null)
         } catch (e) {
           if (gen === this.gen) this.ev.log('asr_error', failure(e))
           this.lose(job, gen)
@@ -452,7 +593,7 @@ export class AsrManager {
       if (this.current) this.release([this.current])
       this.current = null
       this.busy = false
-      if (this.sidecar) this.touch()
+      if (this.sidecar && !this.isCloud) this.touch()
     }
   }
 

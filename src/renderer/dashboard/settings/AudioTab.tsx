@@ -41,7 +41,6 @@ const MAC_ASR_OPTIONS = [
 
 const ASR_OPTIONS = isMac ? MAC_ASR_OPTIONS : WIN_ASR_OPTIONS
 
-// A fixed language is ~1.5× faster on CPU (spike S2, audit 2026-10-28) and never turns speech into a translation.
 export function AsrLangOptions() {
   return (
     <>
@@ -353,7 +352,53 @@ function PlaybackDeviceSelect({ ctx, outputs, outputError }: { ctx: Ctx; outputs
 
 export function AudioTab({ ctx, asr }: { ctx: Ctx; asr: AsrStatus | null }) {
   const s = ctx.settings.asr
+  const isCloud = s.mode === 'cloud'
   const [vocab, setVocab] = useState(s.vocabulary.join(', '))
+  const [cloudUrl, setCloudUrl] = useState(s.cloudUrl)
+  const [cloudModel, setCloudModel] = useState(s.cloudModel)
+  const [cloudKey, setCloudKey] = useState('')
+  const [cloudMsg, setCloudMsg] = useState<string | null>(null)
+  const [cloudErr, setCloudErr] = useState<string | null>(null)
+  const [cloudBusy, setCloudBusy] = useState(false)
+  useEffect(() => setCloudUrl(s.cloudUrl), [s.cloudUrl])
+  useEffect(() => setCloudModel(s.cloudModel), [s.cloudModel])
+
+  const applyCloudPreset = (url: string, model: string) => {
+    setCloudUrl(url)
+    setCloudModel(model)
+    setCloudErr(null)
+    setCloudMsg(null)
+    void ctx.patch({ asr: { cloudUrl: url, cloudModel: model } })
+  }
+
+  const saveCloudKey = async () => {
+    setCloudErr(null)
+    setCloudMsg(null)
+    try {
+      const r = await api.asr.setCloudKey(cloudKey)
+      setCloudKey('')
+      if (r.hasKey) setCloudMsg(t('Ключ сохранён'))
+    } catch (e) {
+      setCloudErr((e as Error).message)
+    }
+  }
+
+  const testCloud = async () => {
+    setCloudBusy(true)
+    setCloudErr(null)
+    setCloudMsg(null)
+    try {
+      await ctx.patch({ asr: { cloudUrl: cloudUrl.trim(), cloudModel: cloudModel.trim() } })
+      const r = await api.asr.testCloud()
+      if (r.ok) setCloudMsg(t('STT отвечает: {ms} мс', { ms: r.latencyMs }))
+      else setCloudErr(r.error)
+    } catch (e) {
+      setCloudErr((e as Error).message)
+    } finally {
+      setCloudBusy(false)
+    }
+  }
+
   return (
     <div className="col" style={{ gap: 16 }}>
       <section className="card col">
@@ -362,8 +407,108 @@ export function AudioTab({ ctx, asr }: { ctx: Ctx; asr: AsrStatus | null }) {
         <div className="small muted">{t('Сырое аудио на диск не пишется. Пауза и «Завершить» останавливают захват полностью.')}</div>
       </section>
       <section className="card col">
-        <h2>{t('Распознавание речи (локально, whisper.cpp)')}</h2>
-        <AsrInstaller ctx={ctx} asr={asr} />
+        <h2>{isCloud ? t('Распознавание речи (облачный STT)') : t('Распознавание речи (локально, whisper.cpp)')}</h2>
+        <div className="row wrap" style={{ gap: 8 }}>
+          <button
+            className={`btn sm ${!isCloud ? 'primary' : ''}`}
+            onClick={() => void ctx.patch({ asr: { mode: 'local' } })}
+          >
+            {t('Локально (whisper.cpp)')}
+          </button>
+          <button
+            className={`btn sm ${isCloud ? 'primary' : ''}`}
+            onClick={() => void ctx.patch({ asr: { mode: 'cloud' } })}
+          >
+            {t('Облако (/audio/transcriptions)')}
+          </button>
+        </div>
+        {isCloud ? (
+          <div className="col" style={{ gap: 10 }}>
+            <div className="small muted">
+              {t('Облачный STT (OpenAI-compatible) — например Groq whisper-large-v3-turbo для быстрого и точного чешского. Ключ хранится в DPAPI.')}
+            </div>
+            <div className="row wrap" style={{ gap: 8 }}>
+              <button className="btn sm" onClick={() => applyCloudPreset('https://api.groq.com/openai/v1', 'whisper-large-v3-turbo')}>
+                Groq · whisper-large-v3-turbo
+              </button>
+              <button className="btn sm" onClick={() => applyCloudPreset('https://api.openai.com/v1', 'whisper-1')}>
+                OpenAI · whisper-1
+              </button>
+            </div>
+            {!ctx.settings.consent.cloud && !/127\.0\.0\.1|localhost/.test(cloudUrl) && (
+              <div className="banner warn small row between" style={{ gap: 8 }}>
+                <span>{t('Для облачного STT нужно разрешение на отправку в облако.')}</span>
+                <button className="btn sm" onClick={() => void ctx.patch({ consent: { cloud: true, acceptedAt: Date.now() } })}>
+                  {t('Разрешить отправку в облако')}
+                </button>
+              </div>
+            )}
+            <div className="grid2">
+              <label className="field">
+                <span>{t('Адрес API')}</span>
+                <input
+                  className="input mono"
+                  value={cloudUrl}
+                  onChange={(e) => setCloudUrl(e.target.value)}
+                  onBlur={() => {
+                    setCloudErr(null)
+                    void ctx.patch({ asr: { cloudUrl: cloudUrl.trim() } }).catch((e: Error) => setCloudErr(e.message))
+                  }}
+                />
+              </label>
+              <label className="field">
+                <span>{t('ID модели')}</span>
+                <input
+                  className="input mono"
+                  value={cloudModel}
+                  onChange={(e) => setCloudModel(e.target.value)}
+                  onBlur={() => void ctx.patch({ asr: { cloudModel: cloudModel.trim() } })}
+                />
+              </label>
+            </div>
+            <label className="field">
+              <span>
+                {t('API-ключ')}{' '}
+                {asr?.cloudHasKey && <span className="chip">{isMac ? t('ключ зашифрован') : t('ключ в DPAPI')}</span>}
+              </span>
+              <div className="row" style={{ gap: 8 }}>
+                <input
+                  className="input mono grow"
+                  type="password"
+                  autoComplete="off"
+                  value={cloudKey}
+                  onChange={(e) => setCloudKey(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && cloudKey.trim() && void saveCloudKey()}
+                  placeholder={asr?.cloudHasKey ? '••••••••' : ''}
+                />
+                <button className="btn sm primary" disabled={!cloudKey.trim()} onClick={() => void saveCloudKey()}>
+                  {t('Сохранить ключ')}
+                </button>
+                {asr?.cloudHasKey && (
+                  <button
+                    className="btn sm danger"
+                    onClick={async () => {
+                      setCloudErr(null)
+                      setCloudMsg(null)
+                      await api.asr.setCloudKey('')
+                    }}
+                  >
+                    {t('Удалить ключ')}
+                  </button>
+                )}
+              </div>
+            </label>
+            <div className="row" style={{ gap: 8 }}>
+              <button className="btn sm" disabled={cloudBusy} onClick={() => void testCloud()}>
+                {cloudBusy ? t('Проверяю…') : t('Проверить STT')}
+              </button>
+              {cloudMsg && <span className="small">{cloudMsg}</span>}
+            </div>
+            <ErrorText text={cloudErr ?? asr?.error ?? null} />
+          </div>
+        ) : (
+          <AsrInstaller ctx={ctx} asr={asr} />
+        )}
         <div className="grid2">
           <label className="field">
             <span>{t('Язык речи')}</span>
@@ -371,17 +516,19 @@ export function AudioTab({ ctx, asr }: { ctx: Ctx; asr: AsrStatus | null }) {
               <AsrLangOptions />
             </select>
           </label>
-          <label className="field">
-            <span>{t('Потоков процессора')}</span>
-            <input
-              className="input"
-              type="number"
-              min={1}
-              max={32}
-              value={s.threads}
-              onChange={(e) => void ctx.patch({ asr: { threads: Number(e.target.value) } })}
-            />
-          </label>
+          {!isCloud && (
+            <label className="field">
+              <span>{t('Потоков процессора')}</span>
+              <input
+                className="input"
+                type="number"
+                min={1}
+                max={32}
+                value={s.threads}
+                onChange={(e) => void ctx.patch({ asr: { threads: Number(e.target.value) } })}
+              />
+            </label>
+          )}
           <label className="field">
             <span>{t('Конец фразы')}</span>
             <select
