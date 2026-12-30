@@ -9,7 +9,7 @@ export interface Chunk {
 
 export const FULL_CONTEXT_MAX_CHARS = 20_000
 
-const HEADING = /^(#{1,6}\s+.+|[A-ZА-ЯІЇЄҐ][A-ZА-ЯІЇЄҐ0-9 &/,-]{2,60}:?|.{2,60}:)$/u
+const HEADING = /^(#{1,6}\s+.+|[A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽА-ЯІЇЄҐ][A-ZÁČĎÉĚÍŇÓŘŠŤÚŮÝŽА-ЯІЇЄҐ0-9 &/,-]{2,60}:?|.{2,60}:)$/u
 
 /** I split on headings and blank lines into ~maxChars pieces, keeping the nearest heading as the section label. */
 export function chunkText(text: string, maxChars = 700): { section: string; text: string }[] {
@@ -49,7 +49,7 @@ export function chunkText(text: string, maxChars = 700): { section: string; text
 }
 
 const STOP = new Set(
-  'the a an and or of to in on for with is are was were be been it this that you your i my me we our what how why when where which who do does did can could would should about tell me и в во на с со по к ко из за от до для о об что как это этот эта вы ваш ваши я мой мне мы наш ли ли не да но а или же бы то так расскажите расскажи опишите і та у в на з із до для про що як це цей ця ви ваш я мій мені ми наш чи не так розкажіть опыт опыта опытом experience досвід досвіду работы работа роботи робота'.split(
+  'the a an and or of to in on for with is are was were be been it this that you your i my me we our what how why when where which who do does did can could would should about tell me и в во на с со по к ко из за от до для о об что как это этот эта вы ваш ваши я мой мне мы наш ли ли не да но а или же бы то так расскажите расскажи опишите і та у в на з із до для про що як це цей ця ви ваш я мій мені ми наш чи не так розкажіть опыт опыта опытом experience досвід досвіду работы работа роботи робота je jsou byl byla bylo být jsem jste se si na do z ve od po pro za o při přes pod nad před mezi jak proč co kde kdy který která které jaký jaká jaké kolik kdo jestli zda můžeme můžete můžeš mohl mohla řekněte vysvětlete popište zkušenost zkušenosti práce práci'.split(
     ' '
   )
 )

@@ -20,6 +20,7 @@ const HALLUCINATIONS = [
   /^(продолжение следует|субтитры (сделал|создавал|делал)|редактор субтитров|спасибо за просмотр|подписывайтесь)/i,
   /^(thank you( so much)? for watching|thanks for watching|please subscribe|subtitles by)/i,
   /^(дякую за перегляд|субтитри)/i,
+  /^(titulky( vytvořil| připravil)?|české titulky|překlad a titulky|děkuj(i|eme) za (pozornost|zhlédnutí|sledování)|odebírejte|www\.titulky\.com)/iu,
   /^[.\s…♪]*$/
 ]
 
@@ -29,7 +30,9 @@ const ASR_LANG_MAP: Record<string, Lang> = {
   uk: 'uk',
   ukrainian: 'uk',
   en: 'en',
-  english: 'en'
+  english: 'en',
+  cs: 'cs',
+  czech: 'cs'
 }
 
 export function normalizeAsrLang(raw: string | null | undefined): Lang | null {

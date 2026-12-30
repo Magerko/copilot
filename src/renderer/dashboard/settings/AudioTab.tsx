@@ -47,12 +47,25 @@ export function AsrLangOptions() {
       <option value="ru">{t('Русский')}</option>
       <option value="uk">{t('Українська')}</option>
       <option value="en">English</option>
+      <option value="cs">{t('Чешский (Čeština)')}</option>
       <option value="auto">{t('Смешанный — автоопределение (медленнее)')}</option>
     </>
   )
 }
 
-export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus | null; compact?: boolean }) {
+export function AnswerLangOptions() {
+  return (
+    <>
+      <option value="auto">{t('Как в вопросе')}</option>
+      <option value="ru">{t('Русский')}</option>
+      <option value="uk">{t('Українська')}</option>
+      <option value="en">English</option>
+      <option value="cs">{t('Чешский (Čeština)')}</option>
+    </>
+  )
+}
+
+export function AsrInstaller({ ctx, asr }: { ctx: Ctx; asr: AsrStatus | null; compact?: boolean }) {
   const [nvidia, setNvidia] = useState<boolean | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -87,8 +100,15 @@ export function AsrInstaller({ ctx, asr, compact }: { ctx: Ctx; asr: AsrStatus |
           {t('На macOS движок ставится отдельно, в Терминале:')} <code>brew install whisper-cpp</code>. {t('Модель приложение скачает само.')}
         </div>
       )}
+      {cur.mode !== 'cloud' && cur.language === 'cs' && cur.backend === 'cpu' && cur.model === 'base' && (
+        <div className="banner warn small">
+          {t(
+            'Для чешского языка на CPU модель Base часто ошибается. Выберите Small ниже или переключитесь на облачный STT (Groq whisper-large-v3-turbo) во вкладке «Речь и звук».'
+          )}
+        </div>
+      )}
       <div className="asr-grid">
-        {ASR_OPTIONS.filter((o) => !compact || o.model !== 'small').map((o) => {
+        {ASR_OPTIONS.map((o) => {
           const active = cur.backend === o.backend && cur.model === o.model
           const ready = active && asr?.binary && asr?.modelPresent
           const disabled = busy || (o.backend === 'cuda' && nvidia === false)
@@ -516,6 +536,12 @@ export function AudioTab({ ctx, asr }: { ctx: Ctx; asr: AsrStatus | null }) {
               <AsrLangOptions />
             </select>
           </label>
+          <label className="field">
+            <span>{t('Язык ответов')}</span>
+            <select className="input" value={ctx.settings.answerLang} onChange={(e) => void ctx.patch({ answerLang: e.target.value as 'auto' | Lang })}>
+              <AnswerLangOptions />
+            </select>
+          </label>
           {!isCloud && (
             <label className="field">
               <span>{t('Потоков процессора')}</span>
@@ -537,6 +563,7 @@ export function AudioTab({ ctx, asr }: { ctx: Ctx; asr: AsrStatus | null }) {
               onChange={(e) => void ctx.patch({ audio: { endOfSpeech: e.target.value as EndOfSpeech } })}
             >
               <option value="reliable">{t('Надёжнее — пауза 0,7 с (по умолчанию)')}</option>
+              <option value="patient">{t('Плавнее — пауза 1,1 с (рекомендуется для чешского)')}</option>
               <option value="fast">{t('Быстрее — пауза 0,4 с')}</option>
             </select>
             <span className="small faint">{t('Быстрее — ответ раньше, но вопрос с паузой может разбиться на части. Применяется к следующей сессии.')}</span>

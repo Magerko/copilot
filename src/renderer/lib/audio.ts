@@ -55,7 +55,7 @@ export const VAD: VadConfig = {
 }
 
 // Silence that ends a phrase: 700 ms (the original value) splits fewer questions at a pause; 400 ms answers sooner.
-export const HANGOVER_FRAMES: Record<EndOfSpeech, number> = { reliable: 35, fast: 20 }
+export const HANGOVER_FRAMES: Record<EndOfSpeech, number> = { reliable: 35, fast: 20, patient: 55 }
 
 export function vadConfig(endOfSpeech: EndOfSpeech = 'reliable'): VadConfig {
   return { ...VAD, hangoverFrames: HANGOVER_FRAMES[endOfSpeech] ?? VAD.hangoverFrames }

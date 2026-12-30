@@ -13,9 +13,8 @@ export interface SystemAudioMessage {
   pcm?: ArrayBuffer
   failed?: LoopbackFailure
 }
-export type Lang = 'ru' | 'uk' | 'en'
-// The interface language; speech recognition and answers stay limited to Lang.
-export type UiLang = Lang | 'zh'
+export type Lang = 'ru' | 'uk' | 'en' | 'cs'
+export type UiLang = 'ru' | 'uk' | 'en' | 'zh'
 export type AsrMode = 'local' | 'cloud'
 
 export interface TranscriptSegment {
@@ -366,7 +365,7 @@ export interface AsrPreflightIssue {
 export type AsrInstallResult = { ok: true; running: boolean; warnings: AsrPreflightIssue[] } | { ok: false; blocked: AsrPreflightIssue[] }
 
 /** How much silence ends a phrase: reliable — 700 ms (the original behaviour), fast — 400 ms. */
-export type EndOfSpeech = 'reliable' | 'fast'
+export type EndOfSpeech = 'reliable' | 'fast' | 'patient'
 
 export interface SessionStartOptions {
   mode: 'practice' | 'live' | 'meeting'

@@ -70,7 +70,7 @@ export interface AsrEvents {
   notice?(text: string): void
 }
 
-const LANGS = new Set(['ru', 'uk', 'en'])
+const LANGS = new Set(['ru', 'uk', 'en', 'cs'])
 
 const STABLE_MS = 60_000
 
@@ -290,7 +290,7 @@ export class AsrManager {
       // instead of queueing behind it inside the server, so their own timeout does not include the warm-up.
       this.warmup = {
         sc,
-        done: this.request(sc, new Int16Array(16000), 'en', WARMUP_TIMEOUT_MS).then(
+        done: this.request(sc, new Int16Array(16000), this.cfg.language === 'auto' ? 'en' : this.cfg.language, WARMUP_TIMEOUT_MS).then(
           () => {},
           () => {}
         )

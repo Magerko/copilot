@@ -1570,6 +1570,13 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     'Не задано API-ключ для хмарного STT',
     '未设置云端 STT 的 API 密钥'
   ],
+  'Чешский (Čeština)': ['Czech (Čeština)', 'Чеська (Čeština)', '捷克语（Čeština）'],
+  'Для чешского языка на CPU модель Base часто ошибается. Выберите Small ниже или переключитесь на облачный STT (Groq whisper-large-v3-turbo) во вкладке «Речь и звук».':
+    [
+      'For Czech on CPU, the Base model makes frequent errors. Pick Small below or switch to cloud STT (Groq whisper-large-v3-turbo) in «Speech & audio».',
+      'Для чеської мови на CPU модель Base часто помиляється. Виберіть Small нижче або перейдіть на хмарний STT (Groq whisper-large-v3-turbo) у вкладці «Мова й звук».',
+      '在 CPU 上识别捷克语时，Base 模型经常出错。请在下方选择 Small，或在“语音与音频”中切换到云端 STT（Groq whisper-large-v3-turbo）。'
+    ],
   'Распознавание речи (облачный STT)': [
     'Speech recognition (cloud STT)',
     'Розпізнавання мовлення (хмарний STT)',
@@ -1592,5 +1599,10 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
   'Ключ сохранён': ['Key saved', 'Ключ збережено', '密钥已保存'],
   'Удалить ключ': ['Remove key', 'Видалити ключ', '删除密钥'],
   'Проверить STT': ['Test STT', 'Перевірити STT', '测试 STT'],
-  'STT отвечает: {ms} мс': ['STT responded in {ms} ms', 'STT відповідає: {ms} мс', 'STT 响应：{ms} 毫秒']
+  'STT отвечает: {ms} мс': ['STT responded in {ms} ms', 'STT відповідає: {ms} мс', 'STT 响应：{ms} 毫秒'],
+  'Плавнее — пауза 1,1 с (рекомендуется для чешского)': [
+    'More patient — 1.1 s pause (recommended for Czech)',
+    'Плавніше — пауза 1,1 с (рекомендовано для чеської)',
+    '更舒缓 — 停顿 1.1 秒（推荐用于捷克语）'
+  ]
 }
