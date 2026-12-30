@@ -18,7 +18,7 @@ import type {
 } from '@shared/types'
 import type { BudgetManager } from '../budget/budget'
 import { buildPrompt } from '../context/prompt'
-import { Bm25Index, type Chunk } from '../context/retrieval'
+import { Bm25Index, selectKnowledge, type Chunk } from '../context/retrieval'
 import type { ProviderAdapter } from '../providers/adapter'
 import { appError, ProviderError, toAppError } from '../providers/errors'
 import { runStream } from '../providers/runner'
@@ -113,6 +113,7 @@ export class SessionManager {
   private board = new AnswerBoard()
   private inflight = new Map<string, Inflight>()
   private finals: TranscriptSegment[] = []
+  private chunks: Chunk[] = []
   private index: Bm25Index | null = null
   private startedAt = 0
   private persist = true
@@ -252,8 +253,8 @@ export class SessionManager {
   }
 
   reloadKnowledge(): void {
-    const chunks = this.d.db.chunksForProfile(this.d.profile().id)
-    this.index = chunks.length ? new Bm25Index(chunks) : null
+    this.chunks = this.d.db.chunksForProfile(this.d.profile().id)
+    this.index = this.chunks.length ? new Bm25Index(this.chunks) : null
   }
 
   /** After a language switch: statuses that were built from a key get their text again. */
@@ -642,7 +643,7 @@ export class SessionManager {
       return
     }
     const windowStart = q.endMs - s.contextWindowMin * 60_000
-    const knowledge: Chunk[] = this.index ? this.index.search(q.text, 8).map((r) => r.chunk) : []
+    const knowledge: Chunk[] = selectKnowledge(this.chunks, q.text, this.index)
     const prompt = buildPrompt({
       question: q.text,
       kind,

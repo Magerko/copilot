@@ -7,6 +7,8 @@ export interface Chunk {
   text: string
 }
 
+export const FULL_CONTEXT_MAX_CHARS = 20_000
+
 const HEADING = /^(#{1,6}\s+.+|[A-ZА-ЯІЇЄҐ][A-ZА-ЯІЇЄҐ0-9 &/,-]{2,60}:?|.{2,60}:)$/u
 
 /** I split on headings and blank lines into ~maxChars pieces, keeping the nearest heading as the section label. */
@@ -58,6 +60,68 @@ export function tokenize(text: string): string[] {
     .map((w) => w.replace(/^\.+|\.+$/g, ''))
     .filter((w) => w.length > 1 && !STOP.has(w))
     .map((w) => (w.length > 6 && /\p{Script=Cyrillic}/u.test(w) ? w.slice(0, 6) : w.length > 8 ? w.slice(0, 8) : w))
+}
+
+export function totalKnowledgeChars(chunks: Chunk[]): number {
+  return chunks.reduce((n, c) => n + c.text.length, 0)
+}
+
+export function mergeDocumentChunks(chunks: Chunk[]): Chunk[] {
+  const byDoc = new Map<string, Chunk[]>()
+  for (const c of chunks) {
+    const list = byDoc.get(c.documentId)
+    if (list) list.push(c)
+    else byDoc.set(c.documentId, [c])
+  }
+  const merged: Chunk[] = []
+  for (const list of byDoc.values()) {
+    const first = list[0]
+    let lastSection = ''
+    const parts: string[] = []
+    for (const c of list) {
+      if (c.section && c.section !== lastSection) {
+        parts.push(`${c.section}\n${c.text}`)
+        lastSection = c.section
+      } else {
+        parts.push(c.text)
+      }
+    }
+    merged.push({
+      id: first.id,
+      documentId: first.documentId,
+      docName: first.docName,
+      kind: first.kind,
+      section: '',
+      text: parts.join('\n\n')
+    })
+  }
+  return merged
+}
+
+export function selectKnowledge(chunks: Chunk[], query: string, index?: Bm25Index | null, maxFullChars = FULL_CONTEXT_MAX_CHARS): Chunk[] {
+  if (!chunks.length) return []
+  const merged = mergeDocumentChunks(chunks)
+  if (totalKnowledgeChars(merged) <= maxFullChars) return merged
+  const cvChunks = chunks.filter((c) => c.kind === 'cv')
+  const mergedCv = cvChunks.length ? mergeDocumentChunks(cvChunks) : []
+  const cvChars = totalKnowledgeChars(mergedCv)
+  if (cvChars > 0 && cvChars <= Math.floor(maxFullChars * 0.6)) {
+    const otherChunks = chunks.filter((c) => c.kind !== 'cv')
+    const otherIdx = new Bm25Index(otherChunks)
+    const hits = otherIdx.search(query, 8).map((r) => r.chunk)
+    const kept: Chunk[] = [...mergedCv]
+    let used = cvChars
+    for (const h of hits) {
+      if (used + h.text.length > maxFullChars) break
+      used += h.text.length
+      kept.push(h)
+    }
+    return kept
+  }
+  const idx = index ?? new Bm25Index(chunks)
+  const hits = idx.search(query, 10).map((r) => r.chunk)
+  if (hits.some((c) => c.kind === 'cv')) return hits
+  return [...cvChunks.slice(0, 4), ...hits]
 }
 
 export class Bm25Index {
