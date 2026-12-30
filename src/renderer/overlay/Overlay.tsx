@@ -8,7 +8,7 @@ import { bulletLines, Markdown, MarkdownInline } from '../lib/md'
 import { WaitingCard } from './WaitingCard'
 
 const COMPACT_MIN = 120
-const COMPACT_MAX = 440
+const COMPACT_MAX = 480
 
 const STATE_LABEL: Partial<Record<ConvState, string>> = {
   listening: tk('Слушаю…'),
@@ -93,7 +93,7 @@ export function Overlay() {
   const live = snap.partial.remote || snap.partial.user
   const errorAns = [a.say, a.points, a.deep, a.screen].find((x) => x?.status === 'error' || x?.status === 'blocked')
   const bullets = bulletLines(a.points?.text ?? '')
-  const points = bullets.slice(0, expanded ? 5 : 3)
+  const points = bullets.slice(0, 5)
 
   const candidate = <WaitingCard snap={snap} autoAnswer={settings.autoAnswer} answerKey={settings.shortcuts.answerNow} />
 

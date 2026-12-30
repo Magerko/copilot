@@ -5,7 +5,7 @@ import { useAsync, useSnapshot } from '../lib/hooks'
 import { setLang, t, tk } from '@shared/i18n'
 import type { Ctx } from './App'
 import { PRESET_LABEL } from './ProfilePage'
-import { AsrInstaller, AsrLangOptions, DeviceSettings } from './settings/AudioTab'
+import { AnswerLangOptions, AsrInstaller, AsrLangOptions, DeviceSettings } from './settings/AudioTab'
 import { ModelSelect, ProviderForm, TestResult } from './settings/Providers'
 import { Toggle, UiLangSelect } from './ui'
 
@@ -91,18 +91,15 @@ function StepLang({ ctx }: { ctx: Ctx }) {
             value={ctx.settings.uiLang}
             onChange={(l) => {
               setLang(l)
-              // Chinese is an interface language only; speech recognition keeps its own ru/uk/en choice.
-              void ctx.patch(l === 'zh' ? { uiLang: l } : { uiLang: l, asr: { language: l } })
+              const keepAsr = l === 'zh' || ctx.settings.asr.language === 'cs'
+              void ctx.patch(keepAsr ? { uiLang: l } : { uiLang: l, asr: { language: l } })
             }}
           />
         </label>
         <label className="field">
           <span>{t('Язык ответов')}</span>
           <select className="input" value={ctx.settings.answerLang} onChange={(e) => void ctx.patch({ answerLang: e.target.value as 'auto' })}>
-            <option value="auto">{t('Как в вопросе')}</option>
-            <option value="ru">{t('Русский')}</option>
-            <option value="uk">{t('Українська')}</option>
-            <option value="en">English</option>
+            <AnswerLangOptions />
           </select>
         </label>
         <label className="field">

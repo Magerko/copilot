@@ -157,7 +157,7 @@ export class ProviderRegistry {
         { onText: () => {} },
         { timeoutMs: Math.max(cfg.timeoutMs, 20_000), retries: 0 }
       )
-      const ok = /red|красн|червон/i.test(r.text)
+      const ok = /red|красн|червон|červen/i.test(r.text)
       vision = ok ? { ok } : { ok, error: t('Модель не распознала тестовое изображение («{v}»)', { v: r.text.slice(0, 40) }) }
     } catch (e) {
       vision = { ok: false, error: toAppError(e).message }

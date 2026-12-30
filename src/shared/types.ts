@@ -13,9 +13,9 @@ export interface SystemAudioMessage {
   pcm?: ArrayBuffer
   failed?: LoopbackFailure
 }
-export type Lang = 'ru' | 'uk' | 'en'
-// The interface language; speech recognition and answers stay limited to Lang.
-export type UiLang = Lang | 'zh'
+export type Lang = 'ru' | 'uk' | 'en' | 'cs'
+export type UiLang = 'ru' | 'uk' | 'en' | 'zh'
+export type AsrMode = 'local' | 'cloud'
 
 export interface TranscriptSegment {
   sessionId: string
@@ -219,7 +219,16 @@ export interface Settings {
   answerLang: 'auto' | Lang
   offline: boolean
   autoAnswer: boolean
-  asr: { backend: 'cpu' | 'cuda'; model: string; language: 'auto' | Lang; vocabulary: string[]; threads: number }
+  asr: {
+    mode: AsrMode
+    backend: 'cpu' | 'cuda'
+    model: string
+    language: 'auto' | Lang
+    vocabulary: string[]
+    threads: number
+    cloudUrl: string
+    cloudModel: string
+  }
   audio: { micDeviceId: string | null; systemDeviceId: string | null; captureMic: boolean; captureSystem: boolean; endOfSpeech: EndOfSpeech }
   contextWindowMin: number
   overlay: OverlaySettings
@@ -342,6 +351,8 @@ export interface AsrStatus {
   lastLatencyMs: number | null
   download: { name: string; received: number; total: number } | null
   error: string | null
+  mode?: AsrMode
+  cloudHasKey?: boolean
 }
 
 export interface AsrPreflightIssue {
@@ -354,7 +365,7 @@ export interface AsrPreflightIssue {
 export type AsrInstallResult = { ok: true; running: boolean; warnings: AsrPreflightIssue[] } | { ok: false; blocked: AsrPreflightIssue[] }
 
 /** How much silence ends a phrase: reliable — 700 ms (the original behaviour), fast — 400 ms. */
-export type EndOfSpeech = 'reliable' | 'fast'
+export type EndOfSpeech = 'reliable' | 'fast' | 'patient'
 
 export interface SessionStartOptions {
   mode: 'practice' | 'live' | 'meeting'

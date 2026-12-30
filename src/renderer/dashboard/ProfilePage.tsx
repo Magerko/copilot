@@ -4,6 +4,7 @@ import type { KnowledgeDoc, Profile } from '@shared/types'
 import { api } from '../lib/api'
 import { useAsync } from '../lib/hooks'
 import type { Ctx } from './App'
+import { AnswerLangOptions } from './settings/AudioTab'
 import { ErrorText } from './ui'
 
 export const PRESET_LABEL: Record<Profile['preset'], string> = {
@@ -119,10 +120,7 @@ export function ProfilePage({ ctx }: { ctx: Ctx }) {
           <label className="field">
             <span>{t('Язык ответов')}</span>
             <select className="input" value={ctx.settings.answerLang} onChange={(e) => void ctx.patch({ answerLang: e.target.value as 'auto' })}>
-              <option value="auto">{t('Как в вопросе')}</option>
-              <option value="ru">{t('Русский')}</option>
-              <option value="uk">{t('Українська')}</option>
-              <option value="en">English</option>
+              <AnswerLangOptions />
             </select>
           </label>
         </div>

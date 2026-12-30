@@ -20,8 +20,25 @@ const HALLUCINATIONS = [
   /^(продолжение следует|субтитры (сделал|создавал|делал)|редактор субтитров|спасибо за просмотр|подписывайтесь)/i,
   /^(thank you( so much)? for watching|thanks for watching|please subscribe|subtitles by)/i,
   /^(дякую за перегляд|субтитри)/i,
+  /^(titulky( vytvořil| připravil)?|české titulky|překlad a titulky|děkuj(i|eme) za (pozornost|zhlédnutí|sledování)|odebírejte|www\.titulky\.com)/iu,
   /^[.\s…♪]*$/
 ]
+
+const ASR_LANG_MAP: Record<string, Lang> = {
+  ru: 'ru',
+  russian: 'ru',
+  uk: 'uk',
+  ukrainian: 'uk',
+  en: 'en',
+  english: 'en',
+  cs: 'cs',
+  czech: 'cs'
+}
+
+export function normalizeAsrLang(raw: string | null | undefined): Lang | null {
+  if (!raw) return null
+  return ASR_LANG_MAP[raw.trim().toLowerCase()] ?? null
+}
 
 // On music/noise whisper emits non-speech annotations in brackets/parens/asterisks or musical notes,
 // e.g. "[музыка]", "[тревожная музыка]", "(applause)", "[BLANK_AUDIO]", "♪♪". Real speech almost never
@@ -298,7 +315,7 @@ export class WhisperSidecar {
     const avgLogprob = segs.length ? segs.reduce((n, s) => n + (s.avg_logprob ?? 0), 0) / segs.length : 0
     return {
       text: (j.text ?? '').replace(/\s+/g, ' ').trim(),
-      lang: j.detected_language ?? j.language ?? null,
+      lang: normalizeAsrLang(j.detected_language ?? j.language) ?? (language !== 'auto' ? language : null),
       langProb: j.detected_language_probability ?? null,
       noSpeech,
       avgLogprob,

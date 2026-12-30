@@ -11,7 +11,8 @@ const onMac = () => km.platform === 'darwin'
 const helperDevice = (id: string | null) => (onMac() ? null : id)
 // A Mac system audio stream that ends this soon was cut off by macOS, not by a device change.
 const MAC_EARLY_END_MS = 3000
-const FRAME = 320 // 20 ms
+const FRAME = 320
+const SILENT_FRAME = new Float32Array(FRAME)
 
 // I inline the worklet and load it from a Blob to keep the build single-file and CSP-checked.
 const WORKLET = `
@@ -19,9 +20,10 @@ class Pcm extends AudioWorkletProcessor {
   constructor() { super(); this.buf = new Float32Array(${FRAME}); this.n = 0 }
   process(inputs) {
     const ch = inputs[0] && inputs[0][0]
-    if (!ch) return true
-    for (let i = 0; i < ch.length; i++) {
-      this.buf[this.n++] = ch[i]
+    const has = !!(ch && ch.length)
+    const len = has ? ch.length : 128
+    for (let i = 0; i < len; i++) {
+      this.buf[this.n++] = has ? ch[i] : 0
       if (this.n === ${FRAME}) { this.port.postMessage(this.buf.slice(0)); this.n = 0 }
     }
     return true
@@ -53,7 +55,7 @@ export const VAD: VadConfig = {
 }
 
 // Silence that ends a phrase: 700 ms (the original value) splits fewer questions at a pause; 400 ms answers sooner.
-export const HANGOVER_FRAMES: Record<EndOfSpeech, number> = { reliable: 35, fast: 20 }
+export const HANGOVER_FRAMES: Record<EndOfSpeech, number> = { reliable: 35, fast: 20, patient: 55 }
 
 export function vadConfig(endOfSpeech: EndOfSpeech = 'reliable'): VadConfig {
   return { ...VAD, hangoverFrames: HANGOVER_FRAMES[endOfSpeech] ?? VAD.hangoverFrames }
@@ -90,6 +92,10 @@ export class Vad {
     private onFinal: (u: Utterance) => void,
     private cfg: VadConfig = VAD
   ) {}
+
+  get isActive(): boolean {
+    return this.active
+  }
 
   push(frame: Float32Array, now: number): number {
     let sum = 0
@@ -302,8 +308,10 @@ export class CaptureController {
         vadConfig(o.endOfSpeech)
       )
       let level = 0
+      let lastFrameAt = Date.now()
       const onFrame: OnFrame = (frame) => {
-        level = Math.max(level * 0.85, vad.push(frame, Date.now()))
+        lastFrameAt = Date.now()
+        level = Math.max(level * 0.85, vad.push(frame, lastFrameAt))
       }
       const fate: Channel['fate'] = { ended: null }
       const onEnded: OnEnded = (why, failed) => {
@@ -316,7 +324,17 @@ export class CaptureController {
         await capture.stop()
         return
       }
-      const levelTimer = window.setInterval(() => km.sendLevel({ source, rms: level }), 100)
+      const levelTimer = window.setInterval(() => {
+        const now = Date.now()
+        if (vad.isActive && now - lastFrameAt >= 120) {
+          const steps = Math.min(5, Math.floor((now - lastFrameAt) / 20))
+          for (let i = 0; i < steps && vad.isActive; i++) {
+            lastFrameAt += 20
+            level = Math.max(level * 0.85, vad.push(SILENT_FRAME, lastFrameAt))
+          }
+        }
+        km.sendLevel({ source, rms: level })
+      }, 100)
       this.channels[source] = { ...capture, vad, levelTimer, openedAt: Date.now(), fate }
       this.restarts[source] = 0
       if (source === 'remote' && !policy.viaHelper) {

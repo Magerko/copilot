@@ -1542,5 +1542,67 @@ export const DICT: Record<string, [en: string, uk: string, zh: string]> = {
     ' Circle any personal data — it will be painted over.',
     ' Обведіть особисті дані — їх буде зафарбовано.',
     ' 框出个人信息 — 它们会被涂抹遮盖。'
+  ],
+  'Не заданы адрес или модель облачного STT': [
+    'Cloud STT address or model is not set',
+    'Не задано адресу або модель хмарного STT',
+    '未设置云端 STT 地址或模型'
+  ],
+  'Речь отправляется выбранному STT-провайдеру (/audio/transcriptions)': [
+    'Speech is sent to the selected STT provider (/audio/transcriptions)',
+    'Мовлення надсилається вибраному STT-провайдеру (/audio/transcriptions)',
+    '语音会发送给所选的 STT 提供商（/audio/transcriptions）'
+  ],
+  '{model} · облако · {ms} мс': ['{model} · cloud · {ms} ms', '{model} · хмара · {ms} мс', '{model} · 云端 · {ms} 毫秒'],
+  '{model} · облако': ['{model} · cloud', '{model} · хмара', '{model} · 云端'],
+  'Офлайн-режим: облачный STT заблокирован': [
+    'Offline mode: cloud STT is blocked',
+    'Офлайн-режим: хмарний STT заблоковано',
+    '离线模式：云端 STT 已阻止'
+  ],
+  'Отправка аудио в облачный STT не разрешена — включите отправку в облако в «Приватность»': [
+    'Sending audio to cloud STT is not allowed — enable cloud sending in «Privacy»',
+    'Надсилання аудіо до хмарного STT не дозволено — увімкніть надсилання в хмару в «Приватність»',
+    '不允许将音频发送至云端 STT — 请在“隐私”中开启云端发送'
+  ],
+  'Не задан API-ключ для облачного STT': [
+    'No API key set for cloud STT',
+    'Не задано API-ключ для хмарного STT',
+    '未设置云端 STT 的 API 密钥'
+  ],
+  'Чешский (Čeština)': ['Czech (Čeština)', 'Чеська (Čeština)', '捷克语（Čeština）'],
+  'Для чешского языка на CPU модель Base часто ошибается. Выберите Small ниже или переключитесь на облачный STT (Groq whisper-large-v3-turbo) во вкладке «Речь и звук».':
+    [
+      'For Czech on CPU, the Base model makes frequent errors. Pick Small below or switch to cloud STT (Groq whisper-large-v3-turbo) in «Speech & audio».',
+      'Для чеської мови на CPU модель Base часто помиляється. Виберіть Small нижче або перейдіть на хмарний STT (Groq whisper-large-v3-turbo) у вкладці «Мова й звук».',
+      '在 CPU 上识别捷克语时，Base 模型经常出错。请在下方选择 Small，或在“语音与音频”中切换到云端 STT（Groq whisper-large-v3-turbo）。'
+    ],
+  'Распознавание речи (облачный STT)': [
+    'Speech recognition (cloud STT)',
+    'Розпізнавання мовлення (хмарний STT)',
+    '语音识别（云端 STT）'
+  ],
+  'Локально (whisper.cpp)': ['Local (whisper.cpp)', 'Локально (whisper.cpp)', '本地（whisper.cpp）'],
+  'Облако (/audio/transcriptions)': ['Cloud (/audio/transcriptions)', 'Хмара (/audio/transcriptions)', '云端（/audio/transcriptions）'],
+  'Облачный STT (OpenAI-compatible) — например Groq whisper-large-v3-turbo для быстрого и точного чешского. Ключ хранится в DPAPI.': [
+    'Cloud STT (OpenAI-compatible) — e.g. Groq whisper-large-v3-turbo for fast, accurate Czech. The key is stored in DPAPI.',
+    'Хмарний STT (OpenAI-compatible) — наприклад Groq whisper-large-v3-turbo для швидкої й точної чеської. Ключ зберігається в DPAPI.',
+    '云端 STT（OpenAI 兼容）— 例如使用 Groq whisper-large-v3-turbo 快速准确识别捷克语。密钥存储在 DPAPI 中。'
+  ],
+  'Разрешить отправку в облако': ['Allow sending to cloud', 'Дозволити надсилання в хмару', '允许发送到云端'],
+  'Для облачного STT нужно разрешение на отправку в облако.': [
+    'Cloud STT requires permission to send data to the cloud.',
+    'Для хмарного STT потрібен дозвіл на надсилання даних у хмару.',
+    '使用云端 STT 需要允许将数据发送到云端。'
+  ],
+  'Сохранить ключ': ['Save key', 'Зберегти ключ', '保存密钥'],
+  'Ключ сохранён': ['Key saved', 'Ключ збережено', '密钥已保存'],
+  'Удалить ключ': ['Remove key', 'Видалити ключ', '删除密钥'],
+  'Проверить STT': ['Test STT', 'Перевірити STT', '测试 STT'],
+  'STT отвечает: {ms} мс': ['STT responded in {ms} ms', 'STT відповідає: {ms} мс', 'STT 响应：{ms} 毫秒'],
+  'Плавнее — пауза 1,1 с (рекомендуется для чешского)': [
+    'More patient — 1.1 s pause (recommended for Czech)',
+    'Плавніше — пауза 1,1 с (рекомендовано для чеської)',
+    '更舒缓 — 停顿 1.1 秒（推荐用于捷克语）'
   ]
 }

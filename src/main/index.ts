@@ -36,6 +36,7 @@ import type {
   Source
 } from '@shared/types'
 import { AsrAssets, type AsrBackend } from './asr/assets'
+import { CLOUD_ASR_SECRET_ID, transcribeCloud } from './asr/cloud'
 import { fallbackNotifier } from './audioNotice'
 import { NativeLoopback } from './audio/loopback'
 import { SYSTEM_FALLBACK } from '@shared/loopback'
@@ -52,7 +53,8 @@ import { exportSession } from './export'
 import { bypassProxyForLoopback, forbiddenSwitch, ignoreDevServer, requireValidCertificates } from './lockdown'
 import { buildReport } from './report'
 import { ensureMicrophone, mediaAccess, openPrivacyPane, screenSources } from './media/permissions'
-import { checkEndpoint, NetGuard } from './net/guard'
+import { checkEndpoint, isLoopbackUrl, NetGuard } from './net/guard'
+import { toAppError } from './providers/errors'
 import { PRESETS } from './providers/presets'
 import { ProviderRegistry } from './providers/registry'
 import { runStream } from './providers/runner'
@@ -172,7 +174,31 @@ function broadcast(channel: string, payload: unknown): void {
 function asrConfig() {
   const a = s().asr
   const language: 'auto' | Lang = a.language
-  return { backend: a.backend as AsrBackend, model: a.model, language, vocabulary: a.vocabulary, threads: a.threads }
+  return {
+    mode: a.mode,
+    backend: a.backend as AsrBackend,
+    model: a.model,
+    language,
+    vocabulary: a.vocabulary,
+    threads: a.threads,
+    cloudUrl: a.cloudUrl,
+    cloudModel: a.cloudModel
+  }
+}
+
+function cloudAsrGate(): { ok: true; apiKey: string | null } | { ok: false; error: string } {
+  const st = s()
+  const url = st.asr.cloudUrl.trim()
+  const check = checkEndpoint(url)
+  if (!check.ok) return { ok: false, error: check.error ?? t('Некорректный адрес') }
+  const local = isLoopbackUrl(url)
+  if (!local && st.offline) return { ok: false, error: t('Офлайн-режим: облачный STT заблокирован') }
+  if (!local && !st.consent.cloud) {
+    return { ok: false, error: t('Отправка аудио в облачный STT не разрешена — включите отправку в облако в «Приватность»') }
+  }
+  const apiKey = secrets.get(CLOUD_ASR_SECRET_ID)
+  if (!local && !apiKey) return { ok: false, error: t('Не задан API-ключ для облачного STT') }
+  return { ok: true, apiKey }
 }
 
 function updateLlmStatus(): void {
@@ -531,10 +557,15 @@ function outgoingPreview(): OutgoingPreview {
     const t = registry.resolve(r, st)
     if (t) seen.set(t.cfg.id, { label: t.cfg.label, baseUrl: t.cfg.baseUrl, local: t.isLocal })
   }
+  if (st.asr.mode === 'cloud' && checkEndpoint(st.asr.cloudUrl).ok) {
+    seen.set('stt:cloud', { label: `STT · ${st.asr.cloudModel}`, baseUrl: st.asr.cloudUrl, local: isLoopbackUrl(st.asr.cloudUrl) })
+  }
   return {
     recipients: [...seen.values()],
     items: [
-      t('Аудио не покидает компьютер — распознаётся локально (whisper.cpp)'),
+      st.asr.mode === 'cloud'
+        ? t('Речь отправляется выбранному STT-провайдеру (/audio/transcriptions)')
+        : t('Аудио не покидает компьютер — распознаётся локально (whisper.cpp)'),
       t('Провайдеру ответов уходит: текст текущего вопроса, последние минуты транскрипта, подходящие фрагменты CV/JD и заметки профиля'),
       t('Снимки экрана — только после вашего выделения и подтверждения'),
       st.history && st.consent.history ? t('История сохраняется только на этом компьютере (SQLite)') : t('История не сохраняется')
@@ -666,6 +697,10 @@ function registerIpc(): void {
   }))
   handle('km:shortcut:set', (action: ShortcutAction, accel: string) => setShortcut(action, accel))
   handle('km:settings:patch', (p: DeepPartial<Settings>) => {
+    if (p.asr?.cloudUrl !== undefined) {
+      const check = checkEndpoint(String(p.asr.cloudUrl).trim())
+      if (!check.ok) throw new Error(check.error)
+    }
     const prev = structuredClone(s())
     settings.patch(p)
     applySettings(prev)
@@ -828,6 +863,37 @@ function registerIpc(): void {
   })
 
   handle('km:asr:status', () => asr.status)
+  handle('km:asr:setCloudKey', (apiKey: string | null) => {
+    const trimmed = typeof apiKey === 'string' ? apiKey.trim() : ''
+    if (trimmed) secrets.set(CLOUD_ASR_SECRET_ID, trimmed)
+    else secrets.delete(CLOUD_ASR_SECRET_ID)
+    asr.setCloudError(null)
+    asr.setConfig(asrConfig())
+    return { hasKey: secrets.has(CLOUD_ASR_SECRET_ID) }
+  })
+  handle('km:asr:testCloud', async () => {
+    const gate = cloudAsrGate()
+    if (!gate.ok) {
+      asr.refreshStatus()
+      return { ok: false as const, error: gate.error }
+    }
+    const a = s().asr
+    try {
+      const r = await transcribeCloud(
+        guard.fetch,
+        new Int16Array(8000),
+        a.language,
+        { baseUrl: a.cloudUrl, model: a.cloudModel, apiKey: gate.apiKey },
+        AbortSignal.timeout(15_000)
+      )
+      asr.setCloudError(null)
+      return { ok: true as const, latencyMs: r.ms }
+    } catch (e) {
+      const err = toAppError(e)
+      asr.setCloudError(err.message)
+      return { ok: false as const, error: err.detail ? `${err.message}: ${err.detail}` : err.message }
+    }
+  })
   handle('km:asr:install', async (backend: AsrBackend, model: string, force?: boolean): Promise<AsrInstallResult> => {
     const progress = (p: { name: string; received: number; total: number }) => {
       asr.setDownload(p)
@@ -959,16 +1025,23 @@ app.whenReady().then(() => {
             }
           : st.error
             ? { state: 'error', label: st.error }
-            : !st.binary || !st.modelPresent
-              ? { state: 'warn', label: t('не установлено') }
-              : st.running
-                ? {
-                    state: 'ok',
-                    label: st.lastLatencyMs
-                      ? t('whisper {model} · локально · {ms} мс', { model: st.model, ms: st.lastLatencyMs })
-                      : t('whisper {model} · локально', { model: st.model })
-                  }
-                : { state: 'ok', label: t('whisper {model} · установлен', { model: st.model }) }
+            : st.mode === 'cloud'
+              ? {
+                  state: 'ok',
+                  label: st.lastLatencyMs
+                    ? t('{model} · облако · {ms} мс', { model: st.model, ms: st.lastLatencyMs })
+                    : t('{model} · облако', { model: st.model })
+                }
+              : !st.binary || !st.modelPresent
+                ? { state: 'warn', label: t('не установлено') }
+                : st.running
+                  ? {
+                      state: 'ok',
+                      label: st.lastLatencyMs
+                        ? t('whisper {model} · локально · {ms} мс', { model: st.model, ms: st.lastLatencyMs })
+                        : t('whisper {model} · локально', { model: st.model })
+                    }
+                  : { state: 'ok', label: t('whisper {model} · установлен', { model: st.model }) }
         broadcast('km:asr', st)
         emit()
       },
@@ -976,9 +1049,12 @@ app.whenReady().then(() => {
       notice: (text) => sessionMgr.notice(text)
     },
     silero,
-    // whisper-server holds ~300 MB; I keep it for a quick restart, then give the memory back. This also covers a server
-    // started by diagnostics, the installer or a settings change outside a session.
-    { idleStopMs: 3 * 60_000, inUse: () => sessionMgr.active }
+    {
+      idleStopMs: 3 * 60_000,
+      inUse: () => sessionMgr.active,
+      cloudGate: cloudAsrGate,
+      hasCloudKey: () => secrets.has(CLOUD_ASR_SECRET_ID)
+    }
   )
   guard.onBlocked((url, reason) => log('blocked', { url, reason }))
   lockDownSessions()

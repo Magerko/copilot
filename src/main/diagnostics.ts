@@ -38,7 +38,10 @@ export async function runDiagnostics(d: DiagDeps): Promise<DiagReport> {
   )
 
   const st = d.asr.status
-  if (!st.binary || !st.modelPresent) add('asr', t('Распознавание речи'), false, t('Не установлено — откройте «Речь и звук» → «Установить»'))
+  if (d.settings.asr.mode === 'cloud') {
+    const ok = await d.asr.ensure()
+    add('asr', t('Распознавание речи'), ok, ok ? t('{model} · облако', { model: st.model }) : (d.asr.status.error ?? t('не запускается')))
+  } else if (!st.binary || !st.modelPresent) add('asr', t('Распознавание речи'), false, t('Не установлено — откройте «Речь и звук» → «Установить»'))
   else {
     const ok = await d.asr.ensure()
     add(
